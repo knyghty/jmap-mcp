@@ -39,6 +39,7 @@ The URL is the server origin or its session URL. The server finds the session at
 | `--password-file` | `JMAP_MCP_PASSWORD_FILE` | File that holds the password. |
 | `--password-command` | `JMAP_MCP_PASSWORD_COMMAND` | Command that prints the password. |
 | `--read-only` | `JMAP_MCP_READ_ONLY` | Hide every tool that changes data. |
+| `--skip-send-confirmation` | `JMAP_MCP_SKIP_SEND_CONFIRMATION` | Send without asking you to approve each message. |
 | `--tools` | `JMAP_MCP_TOOLS` | Comma-separated tools to expose. A trailing `*` matches a prefix. |
 | `--config` | `JMAP_MCP_CONFIG` | Configuration file. |
 | `--danger-accept-invalid-certs` | `JMAP_MCP_DANGER_ACCEPT_INVALID_CERTS` | Accept any TLS certificate. Use it only for a test server. |
@@ -51,6 +52,7 @@ A configuration file can define more than one account. When `$XDG_CONFIG_HOME/jm
 
 ```toml
 read_only = false
+skip_send_confirmation = false
 tools = ["list_*", "create_mailbox"]
 
 [[connections]]
@@ -116,6 +118,11 @@ Add the server to `claude_desktop_config.json`:
 | `create_draft` | Mail | Yes |
 | `upload_attachment` | Mail | Yes |
 | `list_identities` | Submission | No |
+| `send_draft` | Submission | Yes |
+
+### Sending
+
+If your client supports MCP form elicitation, the server asks you to approve each message. The prompt shows the sender, recipients, subject, attachments and the start of the body. Other clients get a preview and a one-time token from the first `send_draft` call. The token works once, for that draft only, for ten minutes. The model can make the second call by itself, so in these clients your client's tool approval is the only check. Read the preview, then approve the second call. Do not let your client approve `send_draft` calls automatically.
 
 ## Development
 

@@ -6,6 +6,7 @@ mod account;
 mod capability;
 mod cli;
 mod config;
+mod confirm;
 mod connection;
 mod error;
 mod mail;
@@ -32,7 +33,7 @@ async fn main() -> anyhow::Result<()> {
     let arguments = cli::Cli::parse();
     let settings = config::Settings::load(&arguments)?;
     let connections = connection::connect_all(&settings.connections).await?;
-    let handler = server::JmapServer::new(connections, &settings.policy);
+    let handler = server::JmapServer::new(connections, &settings.policy, settings.confirm_sends);
     handler
         .serve(stdio())
         .await

@@ -273,7 +273,11 @@ impl JmapServer {
 }
 
 /// Fetches the identities of an account, or only the one with the given ID.
-async fn identities(target: &Target<'_>, id: Option<&str>) -> Result<Vec<Identity>, ErrorData> {
+///
+/// # Errors
+///
+/// Fails if the request fails.
+pub async fn identities(target: &Target<'_>, id: Option<&str>) -> Result<Vec<Identity>, ErrorData> {
     let mut request = target
         .connection
         .client

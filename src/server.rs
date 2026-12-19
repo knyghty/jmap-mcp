@@ -1,6 +1,6 @@
 //! The MCP server handler.
 
-use crate::{account, connection::Connection, policy::Policy, tools};
+use crate::{account, confirm::Confirmations, connection::Connection, policy::Policy, tools};
 use alloc::sync::Arc;
 use core::future::{Future, ready};
 use rmcp::{
@@ -21,6 +21,10 @@ Every tool takes an optional account selector and otherwise uses the primary acc
 /// Serves the JMAP tools that the connected servers and the policy allow.
 #[derive(Clone)]
 pub struct JmapServer {
+    /// Whether the user must approve each message before it is sent.
+    confirm_sends: bool,
+    /// Send tokens issued and not yet used.
+    confirmations: Arc<Confirmations>,
     /// Connections to JMAP servers.
     connections: Arc<[Connection]>,
     /// Routes for the exposed tools.
@@ -28,13 +32,23 @@ pub struct JmapServer {
 }
 
 impl JmapServer {
+    /// Returns whether the user must approve each message before it is sent.
+    pub const fn confirm_sends(&self) -> bool {
+        self.confirm_sends
+    }
+
+    /// Returns the send tokens issued and not yet used.
+    pub fn confirmations(&self) -> &Confirmations {
+        &self.confirmations
+    }
+
     /// Returns the connections that tools act on.
     pub fn connections(&self) -> &[Connection] {
         &self.connections
     }
 
     /// Builds the server and removes every tool that the policy hides or no account supports.
-    pub fn new(connections: Vec<Connection>, policy: &Policy) -> Self {
+    pub fn new(connections: Vec<Connection>, policy: &Policy, confirm_sends: bool) -> Self {
         let mut router = tools::router();
         for tool in router.list_all() {
             let keep = tools::spec(&tool.name).is_some_and(|spec| {
@@ -45,6 +59,8 @@ impl JmapServer {
             }
         }
         Self {
+            confirm_sends,
+            confirmations: Arc::default(),
             connections: connections.into(),
             tool_router: router,
         }
