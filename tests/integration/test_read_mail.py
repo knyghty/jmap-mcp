@@ -5,20 +5,17 @@ import imaplib
 import secrets
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from mcp.types import ImageContent, TextContent
-
 import stalwart
 from conftest import ToolError
+from mcp.types import ImageContent, TextContent
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from conftest import Mcp
 
 pytestmark = pytest.mark.anyio
@@ -67,7 +64,7 @@ def message(subject: str, sender: str, sent: datetime, **headers: str) -> EmailM
 
 
 @pytest.fixture(scope="module")
-def seeded(server: stalwart.Server) -> Iterator[Seeded]:
+def seeded(server: stalwart.Server) -> Seeded:
     token = f"tok{secrets.token_hex(4)}"
     account = server.users["alice"]
     imap = imaplib.IMAP4("127.0.0.1", server.imap_port)
@@ -107,7 +104,7 @@ def seeded(server: stalwart.Server) -> Iterator[Seeded]:
     append(imap, newsletter, newsletter_sent, r"(\Flagged)")
     wait_for_index(imap, token, 3)
     imap.logout()
-    yield Seeded(token=token, report_id=report_id)
+    return Seeded(token=token, report_id=report_id)
 
 
 async def search(alice: Mcp, seeded: Seeded, **arguments: Any) -> list[dict[str, Any]]:  # noqa: ANN401
