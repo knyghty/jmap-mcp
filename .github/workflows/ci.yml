@@ -142,5 +142,5 @@ jobs:
       - name: Check that the binary is static and runs
         run: |
           binary="target/$TARGET/release/jmap-mcp"
-          file "$binary" | tee /dev/stderr | grep -qE 'static(-pie)? linked'
+          file "$binary" | tee /dev/stderr | grep -qE 'static(ally|-pie) linked'
           "$binary" --version
