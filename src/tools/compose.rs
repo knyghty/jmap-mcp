@@ -5,13 +5,14 @@ use crate::{
     capability::Capability,
     error,
     mail::{self, Address},
+    quote::{self, Original},
     server::JmapServer,
     tools::{AccountArgs, mailbox},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use jmap_client::{
     core::set::SetObject as _,
-    email::EmailBodyPart,
+    email::{EmailBodyPart, Property as EmailProperty},
     identity::{Identity, Property},
 };
 use rmcp::{
@@ -21,6 +22,9 @@ use rmcp::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+/// Largest original body that a reply or forward quotes, in bytes.
+const MAX_QUOTED_BYTES: usize = 100_000;
 
 /// Arguments of `create_draft`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -36,16 +40,23 @@ pub struct CreateDraftArgs {
     pub bcc: Vec<Address>,
     /// Plain-text body.
     pub body: Option<String>,
-    /// Carbon-copy recipients.
+    /// Carbon-copy recipients. For a reply-all, omit it to copy the original's other recipients.
     #[serde(default)]
     pub cc: Vec<Address>,
+    /// Message ID to forward. Its text is included below `body` and its attachments are attached.
+    pub forward_id: Option<String>,
     /// HTML body. With `body` too, the message carries both.
     pub html_body: Option<String>,
     /// Identity ID from `list_identities` to send as. Omit it to use the first identity.
     pub identity_id: Option<String>,
-    /// Subject.
+    /// Message ID to reply to. Its text is quoted below `body`, and the threading headers are set.
+    pub in_reply_to_id: Option<String>,
+    /// With `in_reply_to_id`, also copy everyone the original was sent to.
+    #[serde(default)]
+    pub reply_all: bool,
+    /// Subject. For a reply or forward, omit it to use the original's with `Re:` or `Fwd:`.
     pub subject: Option<String>,
-    /// Primary recipients.
+    /// Primary recipients. For a reply, omit them to answer the sender.
     #[serde(default)]
     pub to: Vec<Address>,
 }
@@ -126,6 +137,7 @@ pub struct UploadAttachmentArgs {
 #[tool_router(router = compose_router, vis = "pub")]
 impl JmapServer {
     /// Saves a new draft in the drafts mailbox. Nothing is sent.
+    /// Give `in_reply_to_id` for a reply or `forward_id` for a forward, then send it with `send_draft`.
     #[tool(annotations(
         read_only_hint = false,
         destructive_hint = false,
@@ -134,9 +146,21 @@ impl JmapServer {
     ))]
     async fn create_draft(
         &self,
-        Parameters(args): Parameters<CreateDraftArgs>,
+        Parameters(mut args): Parameters<CreateDraftArgs>,
     ) -> Result<Json<DraftCreated>, ErrorData> {
-        if args.body.is_none() && args.html_body.is_none() {
+        let source = match (args.in_reply_to_id.as_deref(), args.forward_id.as_deref()) {
+            (Some(_), Some(_)) => {
+                return Err(error::invalid(
+                    "give in_reply_to_id or forward_id, not both",
+                ));
+            }
+            (Some(id), None) | (None, Some(id)) => Some(id.to_owned()),
+            (None, None) => None,
+        };
+        if args.reply_all && args.in_reply_to_id.is_none() {
+            return Err(error::invalid("reply_all needs in_reply_to_id"));
+        }
+        if source.is_none() && args.body.is_none() && args.html_body.is_none() {
             return Err(error::invalid("give body, html_body or both"));
         }
         let target = account::resolve(
@@ -146,6 +170,15 @@ impl JmapServer {
         )?;
         let drafts = mailbox::id_for_role(&target, "drafts").await?;
         let sender = identity(&target, args.identity_id.as_deref()).await?;
+        let own = sender.email().unwrap_or_default().to_owned();
+        let mut threading = None;
+        if let Some(id) = source {
+            let (original, files) = fetch_original(&target, &id).await?;
+            threading = apply_original(&mut args, &original, &own);
+            if args.forward_id.is_some() {
+                args.attachments.extend(files);
+            }
+        }
         let mut request = target
             .connection
             .client
@@ -156,15 +189,24 @@ impl JmapServer {
             .mailbox_ids([drafts.as_str()])
             .keywords(["$draft", "$seen"])
             .from([Address {
-                email: sender.email().unwrap_or_default().to_owned(),
+                email: own,
                 name: sender
                     .name()
                     .filter(|name| !name.is_empty())
                     .map(str::to_owned),
-            }])
-            .to(args.to)
-            .cc(args.cc)
-            .bcc(args.bcc);
+            }]);
+        if !args.to.is_empty() {
+            draft.to(args.to);
+        }
+        if !args.cc.is_empty() {
+            draft.cc(args.cc);
+        }
+        if !args.bcc.is_empty() {
+            draft.bcc(args.bcc);
+        }
+        if let Some((in_reply_to, references)) = threading {
+            draft.in_reply_to(in_reply_to).references(references);
+        }
         if let Some(subject) = args.subject {
             draft.subject(subject);
         }
@@ -270,6 +312,93 @@ impl JmapServer {
             blob_id: uploaded.take_blob_id(),
         }))
     }
+}
+
+/// Fills a reply or forward from the original. Returns the threading headers of a reply.
+fn apply_original(
+    args: &mut CreateDraftArgs,
+    original: &Original,
+    own: &str,
+) -> Option<(Vec<String>, Vec<String>)> {
+    let text = args.body.take().unwrap_or_default();
+    if args.in_reply_to_id.is_some() {
+        let (to, cc) = quote::reply_recipients(original, args.reply_all, own);
+        if args.to.is_empty() {
+            args.to = to;
+        }
+        if args.cc.is_empty() {
+            args.cc = cc;
+        }
+        args.subject
+            .get_or_insert_with(|| quote::prefixed("Re:", &original.subject));
+        args.body = Some(quote::reply_body(&text, original));
+        Some((original.message_id.clone(), quote::references(original)))
+    } else {
+        args.subject
+            .get_or_insert_with(|| quote::prefixed("Fwd:", &original.subject));
+        args.body = Some(quote::forward_body(&text, original));
+        None
+    }
+}
+
+/// Fetches the message that a reply or forward is based on, with its attachments.
+async fn fetch_original(
+    target: &Target<'_>,
+    id: &str,
+) -> Result<(Original, Vec<DraftAttachment>), ErrorData> {
+    let mut request = target
+        .connection
+        .client
+        .build()
+        .account_id(&target.account_id);
+    let get = request.get_email().ids([id]).properties([
+        EmailProperty::From,
+        EmailProperty::To,
+        EmailProperty::Cc,
+        EmailProperty::ReplyTo,
+        EmailProperty::Subject,
+        EmailProperty::MessageId,
+        EmailProperty::References,
+        EmailProperty::SentAt,
+        EmailProperty::TextBody,
+        EmailProperty::BodyValues,
+        EmailProperty::Attachments,
+    ]);
+    get.arguments()
+        .fetch_text_body_values(true)
+        .max_body_value_bytes(MAX_QUOTED_BYTES);
+    let mut response = request
+        .send_get_email()
+        .await
+        .map_err(|failure| error::jmap(&failure))?;
+    let email = response
+        .take_list()
+        .into_iter()
+        .next()
+        .ok_or_else(|| error::invalid(format!("no message has the ID {id}")))?;
+    let (text, _) = mail::body_text(&email, email.text_body().unwrap_or_default(), true);
+    let files = mail::attachments(&email)
+        .into_iter()
+        .map(|file| DraftAttachment {
+            blob_id: file.blob_id,
+            media_type: file
+                .media_type
+                .unwrap_or_else(|| "application/octet-stream".to_owned()),
+            name: file.name.unwrap_or_else(|| "attachment".to_owned()),
+        })
+        .collect();
+    let original = Original {
+        cc: mail::addresses(email.cc()),
+        from: mail::addresses(email.from()),
+        message_id: email.message_id().unwrap_or_default().to_vec(),
+        references: email.references().unwrap_or_default().to_vec(),
+        reply_to: mail::addresses(email.reply_to()),
+        sent_at: mail::date(email.sent_at()),
+        subject: email.subject().unwrap_or_default().to_owned(),
+        text,
+        to: mail::addresses(email.to()),
+    };
+    Ok((original, files))
 }
 
 /// Fetches the identities of an account, or only the one with the given ID.
