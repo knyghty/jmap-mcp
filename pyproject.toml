@@ -1,0 +1,43 @@
+[project]
+name = "jmap-mcp-tests"
+version = "0.0.0"
+requires-python = ">=3.13"
+
+[dependency-groups]
+dev = [
+  "actionlint-py>=1.7",
+  "anyio>=4",
+  "mcp>=1.20",
+  "pyright>=1.1.414",
+  "pytest>=8",
+  "ruff>=0.17",
+  "yamllint>=1.38",
+  "zizmor>=1.33",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "COM812",
+  "CPY001",
+  "D",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["INP001", "S101"]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.13"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/integration"]

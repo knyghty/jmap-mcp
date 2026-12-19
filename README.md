@@ -1,5 +1,125 @@
 # jmap-mcp
 
-An MCP server for mail, calendars and contacts on any JMAP server.
+jmap-mcp is a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server for mail, calendars and contacts. It works with any server that implements [JMAP](https://jmap.io), such as Stalwart, Fastmail, Cyrus and Apache James.
+
+The server reads the JMAP session of each account. It offers only the tools that the account supports, so a server without calendars shows no calendar tools.
+
+## Install
+
+Install from source with Cargo:
+
+```sh
+cargo install --git https://github.com/knyghty/jmap-mcp
+```
+
+## Configure
+
+Give the server one JMAP account with flags or environment variables. Use a bearer token if your server issues API tokens:
+
+```sh
+jmap-mcp --url https://jmap.example.com --token-file ~/.config/jmap-mcp/token
+```
+
+Use a user name and an app password for HTTP Basic authentication:
+
+```sh
+jmap-mcp --url https://jmap.example.com --username me@example.com --password-command "pass show mail"
+```
+
+The URL is the server origin or its session URL. The server finds the session at `/.well-known/jmap`.
+
+| Flag | Environment variable | Meaning |
+| --- | --- | --- |
+| `--url` | `JMAP_MCP_URL` | Server origin or session URL. |
+| `--token` | `JMAP_MCP_TOKEN` | Bearer token. |
+| `--token-file` | `JMAP_MCP_TOKEN_FILE` | File that holds the bearer token. |
+| `--token-command` | `JMAP_MCP_TOKEN_COMMAND` | Command that prints the bearer token. |
+| `--username` | `JMAP_MCP_USERNAME` | User name for Basic authentication. |
+| `--password` | `JMAP_MCP_PASSWORD` | Password for Basic authentication. |
+| `--password-file` | `JMAP_MCP_PASSWORD_FILE` | File that holds the password. |
+| `--password-command` | `JMAP_MCP_PASSWORD_COMMAND` | Command that prints the password. |
+| `--read-only` | `JMAP_MCP_READ_ONLY` | Hide every tool that changes data. |
+| `--tools` | `JMAP_MCP_TOOLS` | Comma-separated tools to expose. A trailing `*` matches a prefix. |
+| `--config` | `JMAP_MCP_CONFIG` | Configuration file. |
+| `--danger-accept-invalid-certs` | `JMAP_MCP_DANGER_ACCEPT_INVALID_CERTS` | Accept any TLS certificate. Use it only for a test server. |
+
+Set `JMAP_MCP_LOG` to `debug`, `info`, `warn` or `error` to change the log level. Logs go to standard error.
+
+### Configuration file
+
+A configuration file can define more than one account. The server reads `$XDG_CONFIG_HOME/jmap-mcp/config.toml` or `~/.config/jmap-mcp/config.toml` if it exists. Use `--config` to give another path.
+
+```toml
+read_only = false
+tools = ["list_*", "create_mailbox"]
+
+[[connections]]
+name = "work"
+url = "https://jmap.example.com"
+token_file = "/run/secrets/work-token"
+
+[[connections]]
+name = "home"
+url = "https://mail.example.org"
+username = "me@example.org"
+password_command = "pass show mail"
+```
+
+Each connection takes one token source or a username with one password source. Flags add one more connection, named `default` unless you pass `--name`.
+
+### Accounts
+
+One login can reach more than one JMAP account, for example a shared mailbox. Call `list_accounts` to see them. Every tool takes an optional `account` argument. If you leave it out, the tool uses the primary account for its capability.
+
+## Connect
+
+### Claude Code
+
+```sh
+claude mcp add jmap -e JMAP_MCP_URL=https://jmap.example.com -e JMAP_MCP_TOKEN_FILE=$HOME/.config/jmap-mcp/token -- jmap-mcp
+```
+
+### Claude Desktop
+
+Add the server to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "jmap": {
+      "command": "jmap-mcp",
+      "env": {
+        "JMAP_MCP_URL": "https://jmap.example.com",
+        "JMAP_MCP_TOKEN_FILE": "/Users/me/.config/jmap-mcp/token"
+      }
+    }
+  }
+}
+```
+
+## Tools
+
+| Tool | Needs | Changes data |
+| --- | --- | --- |
+| `list_accounts` | | No |
+| `list_mailboxes` | Mail | No |
+| `create_mailbox` | Mail | Yes |
+| `update_mailbox` | Mail | Yes |
+| `delete_mailbox` | Mail | Yes |
+
+## Development
+
+You need Rust, [uv](https://docs.astral.sh/uv/), Docker and [prek](https://prek.j178.dev).
+
+```sh
+prek install
+cargo test
+cargo build
+uv run pytest
+```
+
+The integration suite starts Stalwart in Docker on ports 443 and 10143. It checks each tool's effect with an independent IMAP client. The suite fails if a tool has no integration test.
+
+## License
 
 Licensed under either of Apache-2.0 or MIT, at your option.
