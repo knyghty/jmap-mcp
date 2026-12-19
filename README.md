@@ -122,6 +122,8 @@ Add the server to `claude_desktop_config.json`:
 
 ### Sending
 
+To reply or forward, call `create_draft` with `in_reply_to_id` or `forward_id`, then call `send_draft`.
+
 If your client supports MCP form elicitation, the server asks you to approve each message. The prompt shows the sender, recipients, subject, attachments and the start of the body. Other clients get a preview and a one-time token from the first `send_draft` call. The token works once, for that draft only, for ten minutes. The model can make the second call by itself, so in these clients your client's tool approval is the only check. Read the preview, then approve the second call. Do not let your client approve `send_draft` calls automatically.
 
 ## Development
