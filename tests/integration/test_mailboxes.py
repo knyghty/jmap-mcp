@@ -79,4 +79,9 @@ async def test_read_only_hides_writes(server: stalwart.Server) -> None:
 
 async def test_allowlist(server: stalwart.Server) -> None:
     async with connect(server, "alice", "--tools", "list_*,delete_mailbox") as client:
-        assert await client.tools() == {"list_accounts", "list_mailboxes", "delete_mailbox"}
+        assert await client.tools() == {
+            "list_accounts",
+            "list_identities",
+            "list_mailboxes",
+            "delete_mailbox",
+        }

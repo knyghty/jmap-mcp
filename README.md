@@ -113,6 +113,9 @@ Add the server to `claude_desktop_config.json`:
 | `update_emails` | Mail | Yes |
 | `move_emails` | Mail | Yes |
 | `delete_emails` | Mail | Yes |
+| `create_draft` | Mail | Yes |
+| `upload_attachment` | Mail | Yes |
+| `list_identities` | Submission | No |
 
 ## Development
 

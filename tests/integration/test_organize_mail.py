@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import re
 import secrets
 from email.message import EmailMessage
 from typing import TYPE_CHECKING
 
 import anyio
 import pytest
-from conftest import ToolError
+from conftest import ToolError, count, special_use
 
 if TYPE_CHECKING:
     import imaplib
@@ -15,28 +14,6 @@ if TYPE_CHECKING:
     from conftest import Mcp
 
 pytestmark = pytest.mark.anyio
-
-
-def count(imap: imaplib.IMAP4, mailbox: str, criteria: str) -> int:
-    status, _ = imap.select(f'"{mailbox}"', readonly=True)
-    assert status == "OK", mailbox
-    status, found = imap.search(None, criteria)
-    assert status == "OK"
-    assert isinstance(found[0], bytes)
-    return len(found[0].split())
-
-
-def trash_name(imap: imaplib.IMAP4) -> str:
-    _, listed = imap.list()
-    for line in listed:
-        assert isinstance(line, bytes)
-        decoded = line.decode()
-        if "\\Trash" in decoded:
-            match = re.search(r'"([^"]+)"$|(\S+)$', decoded)
-            assert match is not None
-            return match.group(1) or match.group(2)
-    msg = "no trash mailbox"
-    raise AssertionError(msg)
 
 
 async def seed(alice: Mcp, imap: imaplib.IMAP4, token: str, total: int) -> list[str]:
@@ -83,7 +60,7 @@ async def test_organize_lifecycle(alice: Mcp, imap: imaplib.IMAP4) -> None:
     assert count(imap, folder, subject) == 2  # noqa: PLR2004
 
     await alice.call("move_emails", {"ids": ids, "mailbox_role": "trash"})
-    trash = trash_name(imap)
+    trash = special_use(imap, "\\Trash")
     assert count(imap, folder, subject) == 0
     assert count(imap, trash, subject) == 2  # noqa: PLR2004
 
