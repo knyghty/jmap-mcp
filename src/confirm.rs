@@ -22,6 +22,8 @@ pub struct Approval {
     pub email_id: String,
     /// Identity ID to send as.
     pub identity_id: String,
+    /// When the server is to release the message, as a Unix timestamp. `None` means now.
+    pub send_at: Option<i64>,
 }
 
 /// Tokens issued and not yet used.
@@ -70,6 +72,7 @@ mod tests {
             connection: "c".to_owned(),
             email_id: email_id.to_owned(),
             identity_id: "i".to_owned(),
+            send_at: None,
         }
     }
 

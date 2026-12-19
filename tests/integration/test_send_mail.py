@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import secrets
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import anyio
@@ -124,6 +125,31 @@ async def test_declined_send(
         draft_id = await draft(client, subject)
         outcome = await client.call("send_draft", {"id": draft_id})
         assert outcome["status"] == "declined"
+        await settle(imap, special_use(imap, "\\Drafts"), subject, 1)
+        assert count(bob_imap, "INBOX", f'SUBJECT "{subject}"') == 0
+        await client.call("delete_emails", {"ids": [draft_id]})
+
+
+async def test_schedule_and_cancel(
+    server: stalwart.Server, imap: imaplib.IMAP4, bob_imap: imaplib.IMAP4
+) -> None:
+    subject = token()
+    later = (datetime.now(UTC) + timedelta(days=1)).isoformat(timespec="seconds")
+    async with connect(server, "alice", "--skip-send-confirmation") as client:
+        draft_id = await draft(client, subject)
+        with pytest.raises(ToolError, match="past"):
+            await client.call("send_draft", {"id": draft_id, "send_at": "2001-01-01T00:00:00Z"})
+        with pytest.raises(ToolError, match="at most"):
+            await client.call("send_draft", {"id": draft_id, "send_at": "2999-01-01T00:00:00Z"})
+
+        outcome = await client.call("send_draft", {"id": draft_id, "send_at": later})
+        assert outcome["status"] == "scheduled"
+        scheduled = (await client.call("list_scheduled", {}))["scheduled"]
+        assert [s["id"] for s in scheduled if s["emailId"] == draft_id] == [outcome["submissionId"]]
+        assert "bob@example.org" in scheduled[0]["recipients"]
+
+        await client.call("cancel_scheduled", {"id": outcome["submissionId"]})
+        assert not (await client.call("list_scheduled", {}))["scheduled"]
         await settle(imap, special_use(imap, "\\Drafts"), subject, 1)
         assert count(bob_imap, "INBOX", f'SUBJECT "{subject}"') == 0
         await client.call("delete_emails", {"ids": [draft_id]})
