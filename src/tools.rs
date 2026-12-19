@@ -94,6 +94,16 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Submission,
         name: "send_draft",
     },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Submission,
+        name: "list_scheduled",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Submission,
+        name: "cancel_scheduled",
+    },
 ];
 
 /// How a tool affects data.

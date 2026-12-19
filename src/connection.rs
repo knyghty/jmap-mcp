@@ -56,6 +56,40 @@ impl Connection {
             .context("download broke off")?
             .to_vec())
     }
+
+    /// Returns how far ahead, in seconds, an account may schedule a send. Zero means not at all.
+    ///
+    /// The value comes from the raw session, because the typed session cannot parse the
+    /// RFC 8621 form of `submissionExtensions`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the session request fails or its body is not JSON.
+    pub async fn max_delayed_send(&self, account_id: &str) -> anyhow::Result<u64> {
+        let mut headers = self.client.headers().clone();
+        headers.remove(CONTENT_TYPE);
+        let body = self
+            .http
+            .get(self.client.session_url())
+            .headers(headers)
+            .send()
+            .await
+            .context("session request failed")?
+            .error_for_status()
+            .context("the server refused the session request")?
+            .bytes()
+            .await
+            .context("session response broke off")?;
+        let session: serde_json::Value =
+            serde_json::from_slice(&body).context("the session is not JSON")?;
+        Ok(session
+            .pointer(&format!(
+                "/accounts/{}/accountCapabilities/urn:ietf:params:jmap:submission/maxDelayedSend",
+                account_id.replace('~', "~0").replace('/', "~1")
+            ))
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0))
+    }
 }
 
 /// Connects to every configured server, in order.

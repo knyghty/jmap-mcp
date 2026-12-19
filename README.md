@@ -119,10 +119,14 @@ Add the server to `claude_desktop_config.json`:
 | `upload_attachment` | Mail | Yes |
 | `list_identities` | Submission | No |
 | `send_draft` | Submission | Yes |
+| `list_scheduled` | Submission | No |
+| `cancel_scheduled` | Submission | Yes |
 
 ### Sending
 
 To reply or forward, call `create_draft` with `in_reply_to_id` or `forward_id`, then call `send_draft`.
+
+To send later, give `send_draft` a `send_at` time. If the account does not advertise `maxDelayedSend`, `send_draft` refuses the time. A cancelled send goes back to the drafts mailbox.
 
 If your client supports MCP form elicitation, the server asks you to approve each message. The prompt shows the sender, recipients, subject, attachments and the start of the body. Other clients get a preview and a one-time token from the first `send_draft` call. The token works once, for that draft only, for ten minutes. The model can make the second call by itself, so in these clients your client's tool approval is the only check. Read the preview, then approve the second call. Do not let your client approve `send_draft` calls automatically.
 

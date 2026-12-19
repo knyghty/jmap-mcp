@@ -7,11 +7,13 @@ use crate::{
     error,
     mail::{self, Address},
     server::JmapServer,
-    tools::{compose, mailbox},
+    tools::{AccountArgs, compose, mailbox},
 };
+use chrono::{DateTime, SecondsFormat, Utc};
 use jmap_client::{
     core::set::SetObject as _,
     email::{Email, Property},
+    email_submission::{Address as EnvelopeAddress, UndoStatus, query::Filter},
     identity::Identity,
 };
 use rmcp::{
@@ -36,10 +38,50 @@ pub struct Preview {
     pub excerpt: Option<String>,
     /// The sending identity's address.
     pub from: String,
+    /// When the server releases the message. `None` means now.
+    pub send_at: Option<String>,
     /// Subject.
     pub subject: Option<String>,
     /// Primary recipients.
     pub to: Vec<Address>,
+}
+
+/// Result of `cancel_scheduled`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Cancelled {
+    /// Submission ID of the cancelled send.
+    pub id: String,
+}
+
+/// Arguments of `cancel_scheduled`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CancelScheduledArgs {
+    /// Account selector from `list_accounts`. Omit it to use the primary account.
+    pub account: Option<String>,
+    /// Submission ID from `list_scheduled` or `send_draft`.
+    pub id: String,
+}
+
+/// A send that the server has not released yet.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Scheduled {
+    /// Message ID of the message.
+    pub email_id: String,
+    /// Submission ID, for `cancel_scheduled`.
+    pub id: String,
+    /// Envelope recipients.
+    pub recipients: Vec<String>,
+    /// When the server releases the message.
+    pub send_at: Option<String>,
+}
+
+/// Result of `list_scheduled`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ScheduledList {
+    /// Sends that can still be cancelled.
+    pub scheduled: Vec<Scheduled>,
 }
 
 /// The user's answer to a send prompt.
@@ -63,6 +105,8 @@ pub struct SendDraftArgs {
     pub id: String,
     /// Identity ID from `list_identities`. Omit it to use the identity that matches the draft's `From`.
     pub identity_id: Option<String>,
+    /// When to send, in RFC 3339 form such as `2026-03-01T09:00:00Z`. Omit it to send now.
+    pub send_at: Option<String>,
 }
 
 /// Result of a send tool.
@@ -73,7 +117,7 @@ pub struct SendOutcome {
     pub confirmation_token: Option<String>,
     /// What the message looks like.
     pub preview: Preview,
-    /// `sent`; `confirm` when the user must approve the preview first; or `declined`.
+    /// `sent`; `scheduled`; `confirm` when the user must approve the preview first; or `declined`.
     pub status: &'static str,
     /// `EmailSubmission` ID, once sent.
     pub submission_id: Option<String>,
@@ -100,6 +144,10 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Submission,
         )?;
+        let send_at = match args.send_at.as_deref() {
+            Some(text) => Some(schedule(&target, text).await?),
+            None => None,
+        };
         let draft = fetch_draft(&target, &args.id).await?;
         let identities = compose::identities(&target, None).await?;
         let identity = choose_identity(&identities, &draft, args.identity_id.as_deref())
@@ -113,6 +161,7 @@ impl JmapServer {
             cc: mail::addresses(draft.cc()),
             excerpt: draft.preview().map(str::to_owned),
             from: identity.email().unwrap_or_default().to_owned(),
+            send_at: send_at.map(|when| when.to_rfc3339_opts(SecondsFormat::Secs, true)),
             subject: draft.subject().map(str::to_owned),
             to: mail::addresses(draft.to()),
         };
@@ -121,6 +170,7 @@ impl JmapServer {
             connection: target.connection.name.clone(),
             email_id: args.id.clone(),
             identity_id: identity.id().unwrap_or_default().to_owned(),
+            send_at: send_at.map(|when| when.timestamp()),
         };
         if self.confirm_sends() {
             let can_ask = context
@@ -154,9 +204,163 @@ impl JmapServer {
                 return Ok(Json(outcome("confirm", preview, Some(token), None)));
             }
         }
-        let submission_id = submit(&target, &args.id, &approval.identity_id).await?;
-        Ok(Json(outcome("sent", preview, None, Some(submission_id))))
+        let submission_id = submit(&target, &args.id, &approval.identity_id, &preview).await?;
+        let status = if preview.send_at.is_some() {
+            "scheduled"
+        } else {
+            "sent"
+        };
+        Ok(Json(outcome(status, preview, None, Some(submission_id))))
     }
+
+    /// Lists sends that the server has not released yet and that can still be cancelled.
+    #[tool(annotations(
+        read_only_hint = true,
+        destructive_hint = false,
+        idempotent_hint = true,
+        open_world_hint = false
+    ))]
+    async fn list_scheduled(
+        &self,
+        Parameters(args): Parameters<AccountArgs>,
+    ) -> Result<Json<ScheduledList>, ErrorData> {
+        let target = account::resolve(
+            self.connections(),
+            args.account.as_deref(),
+            Capability::Submission,
+        )?;
+        let mut query = target
+            .connection
+            .client
+            .build()
+            .account_id(&target.account_id);
+        query
+            .query_email_submission()
+            .filter(Filter::undo_status(UndoStatus::Pending));
+        let ids = query
+            .send_query_email_submission()
+            .await
+            .map_err(|failure| error::jmap(&failure))?
+            .take_ids();
+        if ids.is_empty() {
+            return Ok(Json(ScheduledList {
+                scheduled: Vec::new(),
+            }));
+        }
+        let mut request = target
+            .connection
+            .client
+            .build()
+            .account_id(&target.account_id);
+        request.get_email_submission().ids(ids);
+        let scheduled = request
+            .send_get_email_submission()
+            .await
+            .map_err(|failure| error::jmap(&failure))?
+            .take_list()
+            .iter()
+            .map(|submission| Scheduled {
+                email_id: submission.email_id().unwrap_or_default().to_owned(),
+                id: submission.id().unwrap_or_default().to_owned(),
+                recipients: submission
+                    .rcpt_to()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|address| address.email().to_owned())
+                    .collect(),
+                send_at: mail::date(submission.send_at()),
+            })
+            .collect();
+        Ok(Json(ScheduledList { scheduled }))
+    }
+
+    /// Cancels a scheduled send and puts the message back in the drafts mailbox.
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = false,
+        idempotent_hint = true,
+        open_world_hint = false
+    ))]
+    async fn cancel_scheduled(
+        &self,
+        Parameters(args): Parameters<CancelScheduledArgs>,
+    ) -> Result<Json<Cancelled>, ErrorData> {
+        let target = account::resolve(
+            self.connections(),
+            args.account.as_deref(),
+            Capability::Submission,
+        )?;
+        let drafts = mailbox::id_for_role(&target, "drafts").await.ok();
+        let sent = mailbox::id_for_role(&target, "sent").await.ok();
+        let mut request = target
+            .connection
+            .client
+            .build()
+            .account_id(&target.account_id);
+        let submissions = request.set_email_submission();
+        submissions
+            .update(&args.id)
+            .undo_status(UndoStatus::Canceled);
+        let restore = submissions.arguments().on_success_update_email_id(&args.id);
+        restore.keyword("$draft", true);
+        if let Some(drafts_id) = &drafts {
+            restore.mailbox_id(drafts_id, true);
+            if let Some(sent_id) = &sent {
+                restore.mailbox_id(sent_id, false);
+            }
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|failure| error::jmap(&failure))?;
+        let mut responses = response.unwrap_method_responses().into_iter();
+        responses
+            .next()
+            .ok_or_else(|| error::invalid("the server sent no response"))?
+            .unwrap_set_email_submission()
+            .and_then(|mut set| set.updated(&args.id))
+            .map_err(|failure| error::jmap(&failure))?;
+        let restored = responses
+            .next()
+            .ok_or_else(|| error::invalid("the server did not update the message"))
+            .and_then(|update| {
+                update
+                    .unwrap_set_email()
+                    .map_err(|failure| error::jmap(&failure))
+            });
+        restored.map_err(|failure| {
+            error::invalid(format!(
+                "the send was cancelled, but the message was not moved back to drafts: {}",
+                failure.message
+            ))
+        })?;
+        Ok(Json(Cancelled { id: args.id }))
+    }
+}
+
+/// Parses a `send_at` time and checks that the account can schedule that far ahead.
+async fn schedule(target: &Target<'_>, text: &str) -> Result<DateTime<Utc>, ErrorData> {
+    let when = DateTime::parse_from_rfc3339(text)
+        .map_err(|failure| error::invalid(format!("send_at is not an RFC 3339 time: {failure}")))?
+        .with_timezone(&Utc);
+    let limit = target
+        .connection
+        .max_delayed_send(&target.account_id)
+        .await
+        .map_err(|failure| error::invalid(format!("{failure:#}")))?;
+    if limit == 0 {
+        return Err(error::invalid("this account cannot schedule sends"));
+    }
+    let delay = when.signed_duration_since(Utc::now()).num_seconds();
+    if delay <= 0 {
+        return Err(error::invalid("send_at is in the past"));
+    }
+    if delay.unsigned_abs() > limit {
+        return Err(error::invalid(format!(
+            "the server schedules sends at most {limit} seconds ahead"
+        )));
+    }
+    Ok(when)
 }
 
 /// Picks the identity with the given ID, or the one that matches the draft's `From`, or the first.
@@ -241,7 +445,8 @@ fn prompt(preview: &Preview) -> String {
             .join(", ")
     };
     format!(
-        "Send this message?\nFrom: {}\nTo: {}\nCc: {}\nBcc: {}\nSubject: {}\nAttachments: {}\n\n{}",
+        "Send this message?\nWhen: {}\nFrom: {}\nTo: {}\nCc: {}\nBcc: {}\nSubject: {}\nAttachments: {}\n\n{}",
+        preview.send_at.as_deref().unwrap_or("now"),
         preview.from,
         list(&preview.to),
         list(&preview.cc),
@@ -257,6 +462,7 @@ async fn submit(
     target: &Target<'_>,
     email_id: &str,
     identity_id: &str,
+    preview: &Preview,
 ) -> Result<String, ErrorData> {
     let drafts = mailbox::id_for_role(target, "drafts").await.ok();
     let sent = mailbox::id_for_role(target, "sent").await.ok();
@@ -266,10 +472,22 @@ async fn submit(
         .build()
         .account_id(&target.account_id);
     let submissions = request.set_email_submission();
-    let create_id = submissions
+    let submission = submissions
         .create()
         .email_id(email_id)
-        .identity_id(identity_id)
+        .identity_id(identity_id);
+    if let Some(when) = &preview.send_at {
+        submission.envelope(
+            EnvelopeAddress::new(preview.from.clone()).parameter("HOLDUNTIL", Some(when.clone())),
+            preview
+                .to
+                .iter()
+                .chain(&preview.cc)
+                .chain(&preview.bcc)
+                .map(|address| address.email.clone()),
+        );
+    }
+    let create_id = submission
         .create_id()
         .ok_or_else(|| error::invalid("the client produced no creation ID"))?;
     let after = submissions.arguments().on_success_update_email(&create_id);
@@ -331,6 +549,7 @@ mod tests {
             cc: Vec::new(),
             excerpt: Some("Hello".to_owned()),
             from: "me@example.org".to_owned(),
+            send_at: Some("2026-03-01T09:00:00Z".to_owned()),
             subject: Some("Hi".to_owned()),
             to: vec![Address {
                 email: "you@example.org".to_owned(),
@@ -344,6 +563,7 @@ mod tests {
             "a.pdf",
             "me@example.org",
             "Hi",
+            "2026-03-01T09:00:00Z",
         ] {
             assert!(text.contains(expected), "{expected} missing from {text}");
         }
