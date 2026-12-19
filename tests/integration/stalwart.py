@@ -43,10 +43,13 @@ def insecure_context() -> ssl.SSLContext:
 def docker(*args: str, check: bool = True, stdin: bytes | None = None) -> str:
     result = subprocess.run(  # noqa: S603
         ["docker", *args],  # noqa: S607
-        check=check,
+        check=False,
         capture_output=True,
         input=stdin,
     )
+    if check and result.returncode != 0:
+        msg = f"docker {args[0]} failed: {result.stderr.decode().strip()}"
+        raise RuntimeError(msg)
     return result.stdout.decode().strip()
 
 
