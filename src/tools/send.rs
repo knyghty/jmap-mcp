@@ -15,9 +15,9 @@ use jmap_client::{
     identity::Identity,
 };
 use rmcp::{
-    ErrorData, Peer, RoleServer,
+    ErrorData, RoleServer,
     handler::server::wrapper::{Json, Parameters},
-    service::ElicitationError,
+    service::{ElicitationError, ElicitationMode, RequestContext},
     tool, tool_router,
 };
 use schemars::JsonSchema;
@@ -92,7 +92,7 @@ impl JmapServer {
     ))]
     async fn send_draft(
         &self,
-        peer: Peer<RoleServer>,
+        context: RequestContext<RoleServer>,
         Parameters(args): Parameters<SendDraftArgs>,
     ) -> Result<Json<SendOutcome>, ErrorData> {
         let target = account::resolve(
@@ -123,11 +123,15 @@ impl JmapServer {
             identity_id: identity.id().unwrap_or_default().to_owned(),
         };
         if self.confirm_sends() {
-            let can_ask = peer
-                .peer_info()
-                .is_some_and(|client| client.capabilities.elicitation.is_some());
+            let can_ask = context
+                .protocol_version()
+                .is_none_or(|version| version.has_initialize())
+                && context
+                    .peer
+                    .supported_elicitation_modes()
+                    .contains(&ElicitationMode::Form);
             if can_ask {
-                let approved = match peer.elicit::<SendApproval>(prompt(&preview)).await {
+                let approved = match context.peer.elicit::<SendApproval>(prompt(&preview)).await {
                     Ok(answer) => answer.is_some_and(|given| given.send),
                     Err(ElicitationError::Service(failure)) => {
                         return Err(error::invalid(format!(
@@ -270,27 +274,45 @@ async fn submit(
         .ok_or_else(|| error::invalid("the client produced no creation ID"))?;
     let after = submissions.arguments().on_success_update_email(&create_id);
     after.keyword("$draft", false);
-    if let Some(id) = &drafts {
-        after.mailbox_id(id, false);
-    }
-    if let Some(id) = &sent {
-        after.mailbox_id(id, true);
+    if let Some(sent_id) = &sent {
+        after.mailbox_id(sent_id, true);
+        if let Some(drafts_id) = &drafts {
+            after.mailbox_id(drafts_id, false);
+        }
     }
     let response = request
         .send()
         .await
         .map_err(|failure| error::jmap(&failure))?;
-    let mut created = response
-        .unwrap_method_responses()
-        .into_iter()
+    let mut responses = response.unwrap_method_responses().into_iter();
+    let mut created = responses
         .next()
         .ok_or_else(|| error::invalid("the server sent no response"))?
         .unwrap_set_email_submission()
         .map_err(|failure| error::jmap(&failure))?;
-    let submission = created
+    let submission_id = created
         .created(&create_id)
-        .map_err(|failure| error::jmap(&failure))?;
-    Ok(submission.id().unwrap_or_default().to_owned())
+        .map_err(|failure| error::jmap(&failure))?
+        .id()
+        .unwrap_or_default()
+        .to_owned();
+    let moved = responses
+        .next()
+        .ok_or_else(|| error::invalid("the server did not update the draft"))
+        .and_then(|update| {
+            update
+                .unwrap_set_email()
+                .and_then(|mut set| set.updated(email_id))
+                .map_err(|failure| error::jmap(&failure))
+        });
+    moved.map_err(|failure| {
+        error::invalid(format!(
+            "the message was sent as submission {submission_id}, but the draft was not marked \
+             as sent, so do not send it again: {}",
+            failure.message
+        ))
+    })?;
+    Ok(submission_id)
 }
 
 #[cfg(test)]

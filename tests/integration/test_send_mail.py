@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
     import stalwart
     from conftest import Mcp
-    from mcp.client.session import ClientRequestContext
+    from mcp.client.session import ClientRequestContext, ElicitationFnT
     from mcp.types import ElicitRequestParams
 
 pytestmark = pytest.mark.anyio
@@ -27,6 +27,14 @@ async def approve(
 ) -> ElicitResult | ErrorData:
     PROMPTS.append(params.message)
     return ElicitResult(action="accept", content={"send": True})
+
+
+async def refuse(
+    context: ClientRequestContext,  # noqa: ARG001
+    params: ElicitRequestParams,
+) -> ElicitResult | ErrorData:
+    PROMPTS.append(params.message)
+    return ElicitResult(action="accept", content={"send": False})
 
 
 async def decline(
@@ -45,10 +53,10 @@ async def draft(client: Mcp, subject: str) -> str:
     return created["id"]
 
 
-async def delivered(imap: imaplib.IMAP4, subject: str) -> None:
+async def settle(imap: imaplib.IMAP4, mailbox: str, subject: str, expected: int) -> None:
     with anyio.fail_after(30):
         while True:
-            if count(imap, "INBOX", f'SUBJECT "{subject}"') == 1:
+            if count(imap, mailbox, f'SUBJECT "{subject}"') == expected:
                 return
             await anyio.sleep(0.5)
 
@@ -73,8 +81,8 @@ async def test_send_with_token(alice: Mcp, imap: imaplib.IMAP4, bob_imap: imapli
         "send_draft", {"id": draft_id, "confirmation_token": pending["confirmationToken"]}
     )
     assert sent["status"] == "sent"
-    await delivered(bob_imap, subject)
-    assert count(imap, special_use(imap, "\\Sent"), f'SUBJECT "{subject}"') == 1
+    await settle(bob_imap, "INBOX", subject, 1)
+    await settle(imap, special_use(imap, "\\Sent"), subject, 1)
     assert count(imap, special_use(imap, "\\Drafts"), f'SUBJECT "{subject}"') == 0
 
 
@@ -101,18 +109,22 @@ async def test_send_with_elicitation(server: stalwart.Server, bob_imap: imaplib.
         sent = await client.call("send_draft", {"id": draft_id})
     assert sent["status"] == "sent"
     assert any("bob@example.org" in prompt and subject in prompt for prompt in PROMPTS)
-    await delivered(bob_imap, subject)
+    await settle(bob_imap, "INBOX", subject, 1)
 
 
+@pytest.mark.parametrize("answer", [decline, refuse])
 async def test_declined_send(
-    server: stalwart.Server, imap: imaplib.IMAP4, bob_imap: imaplib.IMAP4
+    server: stalwart.Server,
+    imap: imaplib.IMAP4,
+    bob_imap: imaplib.IMAP4,
+    answer: ElicitationFnT,
 ) -> None:
     subject = token()
-    async with connect(server, "alice", elicitation=decline) as client:
+    async with connect(server, "alice", elicitation=answer) as client:
         draft_id = await draft(client, subject)
         outcome = await client.call("send_draft", {"id": draft_id})
         assert outcome["status"] == "declined"
-        assert count(imap, special_use(imap, "\\Drafts"), f'SUBJECT "{subject}"') == 1
+        await settle(imap, special_use(imap, "\\Drafts"), subject, 1)
         assert count(bob_imap, "INBOX", f'SUBJECT "{subject}"') == 0
         await client.call("delete_emails", {"ids": [draft_id]})
 
@@ -123,4 +135,4 @@ async def test_skip_confirmation(server: stalwart.Server, bob_imap: imaplib.IMAP
         draft_id = await draft(client, subject)
         sent = await client.call("send_draft", {"id": draft_id})
     assert sent["status"] == "sent"
-    await delivered(bob_imap, subject)
+    await settle(bob_imap, "INBOX", subject, 1)

@@ -122,7 +122,7 @@ Add the server to `claude_desktop_config.json`:
 
 ### Sending
 
-You approve every message before it is sent. If your client supports MCP elicitation, it shows you the sender, recipients, subject and attachments, and asks you to approve. Other clients get a preview and a one-time token from the first `send_draft` call. The token works once, for that draft only, for ten minutes. Read the preview in the tool result, then approve the second call that carries the token.
+If your client supports MCP form elicitation, the server asks you to approve each message. The prompt shows the sender, recipients, subject, attachments and the start of the body. Other clients get a preview and a one-time token from the first `send_draft` call. The token works once, for that draft only, for ten minutes. The model can make the second call by itself, so in these clients your client's tool approval is the only check. Read the preview, then approve the second call. Do not let your client approve `send_draft` calls automatically.
 
 ## Development
 
