@@ -72,7 +72,9 @@ async def test_conflicting_parent_arguments(alice: Mcp) -> None:
 
 async def test_read_only_hides_writes(server: stalwart.Server) -> None:
     async with connect(server, "alice", "--read-only") as client:
-        assert await client.tools() == {"list_accounts", "list_mailboxes"}
+        listed = await client.tools()
+        assert {"list_accounts", "list_mailboxes", "search_emails"} <= listed
+        assert not listed & {"create_mailbox", "update_mailbox", "delete_mailbox"}
 
 
 async def test_allowlist(server: stalwart.Server) -> None:

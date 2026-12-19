@@ -8,6 +8,7 @@ mod cli;
 mod config;
 mod connection;
 mod error;
+mod mail;
 mod policy;
 mod secret;
 mod server;

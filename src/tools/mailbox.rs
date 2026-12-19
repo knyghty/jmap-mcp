@@ -1,10 +1,16 @@
 //! Tools for mailboxes (folders and labels).
 
-use crate::{account, capability::Capability, error, server::JmapServer, tools::AccountArgs};
+use crate::{
+    account::{self, Target},
+    capability::Capability,
+    error,
+    server::JmapServer,
+    tools::AccountArgs,
+};
 use alloc::collections::BTreeMap;
 use jmap_client::{
     core::set::SetObject as _,
-    mailbox::{Mailbox, MailboxRights, Role},
+    mailbox::{Mailbox, MailboxRights, Property, Role},
 };
 use rmcp::{
     ErrorData,
@@ -40,6 +46,7 @@ pub struct MailboxInfo {
 
 /// Arguments of `create_mailbox`.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateMailboxArgs {
     /// Account selector from `list_accounts`. Omit it to use the primary account.
     pub account: Option<String>,
@@ -51,6 +58,7 @@ pub struct CreateMailboxArgs {
 
 /// Arguments of `delete_mailbox`.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DeleteMailboxArgs {
     /// Account selector from `list_accounts`. Omit it to use the primary account.
     pub account: Option<String>,
@@ -70,6 +78,7 @@ pub struct MailboxChanged {
 
 /// Arguments of `update_mailbox`.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateMailboxArgs {
     /// Account selector from `list_accounts`. Omit it to use the primary account.
     pub account: Option<String>,
@@ -253,6 +262,34 @@ impl JmapServer {
             .map_err(|failure| error::jmap(&failure))?;
         Ok(Json(MailboxChanged { id: args.id }))
     }
+}
+
+/// Returns the ID of the mailbox with a role, such as `inbox` or `trash`.
+///
+/// # Errors
+///
+/// Fails if the request fails or no mailbox has the role.
+pub async fn id_for_role(target: &Target<'_>, role: &str) -> Result<String, ErrorData> {
+    let mut request = target
+        .connection
+        .client
+        .build()
+        .account_id(&target.account_id);
+    request
+        .get_mailbox()
+        .properties([Property::Id, Property::Role]);
+    let mut response = request
+        .send_get_mailbox()
+        .await
+        .map_err(|failure| error::jmap(&failure))?;
+    response
+        .take_list()
+        .iter()
+        .find(|mailbox| {
+            role_name(&mailbox.role()).is_some_and(|name| name.eq_ignore_ascii_case(role))
+        })
+        .and_then(|mailbox| mailbox.id().map(str::to_owned))
+        .ok_or_else(|| error::invalid(format!("no mailbox has the role {role}")))
 }
 
 /// Converts mailboxes to their reported form and sorts them by path.

@@ -12,8 +12,13 @@ categories = ["email", "command-line-utilities"]
 
 [dependencies]
 anyhow = "1"
+base64 = "0.23"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 clap = { version = "4", features = ["derive", "env"] }
+html2text = "0.17"
 jmap-client = { version = "0.4.5", default-features = false, features = ["async"] }
+percent-encoding = "2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
 rmcp = { version = "3.16.0", features = ["server", "transport-io", "macros"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
@@ -45,6 +50,8 @@ pattern_type_mismatch = "allow"
 question_mark_used = "allow"
 # self_named_module_files contradicts mod_module_files.
 self_named_module_files = "allow"
+# separated_literal_suffix contradicts unseparated_literal_suffix.
+separated_literal_suffix = "allow"
 # Exceptions approved by the maintainer.
 # missing_trait_methods would copy every default method of rmcp's ServerHandler.
 missing_trait_methods = "allow"

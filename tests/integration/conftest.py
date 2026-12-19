@@ -11,7 +11,7 @@ import pytest
 import stalwart
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp.types import TextContent
+from mcp.types import CallToolResult, TextContent
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterator
@@ -48,12 +48,16 @@ class Mcp:
         LISTED.update(listed)
         return listed
 
-    async def call(self, name: str, arguments: dict[str, Any] | None = None) -> Any:  # noqa: ANN401
+    async def call_raw(self, name: str, arguments: dict[str, Any] | None = None) -> CallToolResult:
         result = await self.session.call_tool(name, arguments or {})
         if result.is_error:
             text = " ".join(c.text for c in result.content if isinstance(c, TextContent))
             raise ToolError(text)
         CALLED.add(name)
+        return result
+
+    async def call(self, name: str, arguments: dict[str, Any] | None = None) -> Any:  # noqa: ANN401
+        result = await self.call_raw(name, arguments)
         if result.structured_content is not None:
             return result.structured_content
         first = result.content[0]

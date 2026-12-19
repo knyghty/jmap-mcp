@@ -1,6 +1,7 @@
 //! The tool catalog: what each tool needs and how it may change data.
 
 mod account;
+mod email;
 mod mailbox;
 
 use crate::{capability::Capability, server::JmapServer};
@@ -26,6 +27,26 @@ pub const SPECS: &[ToolSpec] = &[
         name: "create_mailbox",
     },
     ToolSpec {
+        access: Access::Read,
+        capability: Capability::Mail,
+        name: "search_emails",
+    },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Mail,
+        name: "get_email",
+    },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Mail,
+        name: "get_thread",
+    },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Mail,
+        name: "get_attachment",
+    },
+    ToolSpec {
         access: Access::Write,
         capability: Capability::Mail,
         name: "update_mailbox",
@@ -48,6 +69,7 @@ pub enum Access {
 
 /// Arguments shared by tools that only select an account.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AccountArgs {
     /// Account selector from `list_accounts`. Omit it to use the primary account.
     pub account: Option<String>,
@@ -68,6 +90,7 @@ pub struct ToolSpec {
 pub fn router() -> ToolRouter<JmapServer> {
     let mut router = JmapServer::account_router();
     router.merge(JmapServer::mailbox_router());
+    router.merge(JmapServer::email_router());
     router
 }
 
