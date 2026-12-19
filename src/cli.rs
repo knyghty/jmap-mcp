@@ -1,0 +1,49 @@
+//! Command-line flags and environment variables.
+
+use clap::Parser;
+use std::path::PathBuf;
+
+/// Command-line interface of `jmap-mcp`.
+#[derive(Debug, Parser)]
+#[command(version, about)]
+pub struct Cli {
+    /// Path of a TOML configuration file.
+    #[arg(long, env = "JMAP_MCP_CONFIG")]
+    pub config: Option<PathBuf>,
+    /// Accept any TLS certificate from the JMAP server. Use it only to test against a server with a self-signed certificate.
+    #[arg(long, env = "JMAP_MCP_DANGER_ACCEPT_INVALID_CERTS")]
+    pub danger_accept_invalid_certs: bool,
+    /// Name of the connection that the flags below define.
+    #[arg(long, env = "JMAP_MCP_NAME", default_value = "default")]
+    pub name: String,
+    /// Password for HTTP Basic authentication.
+    #[arg(long, env = "JMAP_MCP_PASSWORD", hide_env_values = true)]
+    pub password: Option<String>,
+    /// Command whose standard output is the password.
+    #[arg(long, env = "JMAP_MCP_PASSWORD_COMMAND")]
+    pub password_command: Option<String>,
+    /// File that contains the password.
+    #[arg(long, env = "JMAP_MCP_PASSWORD_FILE")]
+    pub password_file: Option<PathBuf>,
+    /// Hide every tool that changes data.
+    #[arg(long, env = "JMAP_MCP_READ_ONLY")]
+    pub read_only: bool,
+    /// Bearer token, such as an OAuth access token or an API token.
+    #[arg(long, env = "JMAP_MCP_TOKEN", hide_env_values = true)]
+    pub token: Option<String>,
+    /// Command whose standard output is the bearer token.
+    #[arg(long, env = "JMAP_MCP_TOKEN_COMMAND")]
+    pub token_command: Option<String>,
+    /// File that contains the bearer token.
+    #[arg(long, env = "JMAP_MCP_TOKEN_FILE")]
+    pub token_file: Option<PathBuf>,
+    /// Comma-separated tool names to expose. A trailing `*` matches a prefix.
+    #[arg(long, env = "JMAP_MCP_TOOLS", value_delimiter = ',')]
+    pub tools: Vec<String>,
+    /// JMAP server URL: the session URL or the server origin.
+    #[arg(long, env = "JMAP_MCP_URL")]
+    pub url: Option<String>,
+    /// User name for HTTP Basic authentication.
+    #[arg(long, env = "JMAP_MCP_USERNAME")]
+    pub username: Option<String>,
+}

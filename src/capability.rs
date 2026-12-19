@@ -1,0 +1,22 @@
+//! JMAP capabilities that gate tools.
+
+use serde::Serialize;
+
+/// A JMAP capability that some tools need.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum Capability {
+    /// `urn:ietf:params:jmap:core`, which every server has.
+    Core,
+    /// `urn:ietf:params:jmap:mail`.
+    Mail,
+}
+
+impl Capability {
+    /// Returns the capability URI.
+    pub const fn uri(self) -> &'static str {
+        match self {
+            Self::Core => "urn:ietf:params:jmap:core",
+            Self::Mail => "urn:ietf:params:jmap:mail",
+        }
+    }
+}

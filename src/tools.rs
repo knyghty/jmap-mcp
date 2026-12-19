@@ -1,0 +1,119 @@
+//! The tool catalog: what each tool needs and how it may change data.
+
+mod account;
+mod mailbox;
+
+use crate::{capability::Capability, server::JmapServer};
+use rmcp::handler::server::router::tool::ToolRouter;
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+/// Every tool the server knows.
+pub const SPECS: &[ToolSpec] = &[
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Core,
+        name: "list_accounts",
+    },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Mail,
+        name: "list_mailboxes",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Mail,
+        name: "create_mailbox",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Mail,
+        name: "update_mailbox",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Mail,
+        name: "delete_mailbox",
+    },
+];
+
+/// How a tool affects data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Reads data only.
+    Read,
+    /// Creates, changes or deletes data.
+    Write,
+}
+
+/// Arguments shared by tools that only select an account.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct AccountArgs {
+    /// Account selector from `list_accounts`. Omit it to use the primary account.
+    pub account: Option<String>,
+}
+
+/// What a tool needs and how it affects data.
+#[derive(Clone, Copy, Debug)]
+pub struct ToolSpec {
+    /// How the tool affects data.
+    pub access: Access,
+    /// Capability that at least one account must have.
+    pub capability: Capability,
+    /// Tool name.
+    pub name: &'static str,
+}
+
+/// Returns the router with every tool.
+pub fn router() -> ToolRouter<JmapServer> {
+    let mut router = JmapServer::account_router();
+    router.merge(JmapServer::mailbox_router());
+    router
+}
+
+/// Returns the catalog entry of a tool.
+pub fn spec(name: &str) -> Option<&'static ToolSpec> {
+    SPECS.iter().find(|candidate| candidate.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SPECS, router, spec};
+    use alloc::collections::BTreeSet;
+
+    #[test]
+    fn every_route_has_a_spec() {
+        for tool in router().list_all() {
+            assert!(spec(&tool.name).is_some(), "{} has no spec", tool.name);
+        }
+    }
+
+    #[test]
+    fn every_spec_has_a_route() {
+        let routes: BTreeSet<String> = router()
+            .list_all()
+            .into_iter()
+            .map(|tool| tool.name.to_string())
+            .collect();
+        for entry in SPECS {
+            assert!(routes.contains(entry.name), "{} has no route", entry.name);
+        }
+    }
+
+    #[test]
+    fn annotations_match_access() {
+        for tool in router().list_all() {
+            let entry = spec(&tool.name).unwrap();
+            let read_only = tool
+                .annotations
+                .as_ref()
+                .and_then(|annotations| annotations.read_only_hint);
+            assert_eq!(
+                read_only,
+                Some(entry.access == super::Access::Read),
+                "{}",
+                tool.name
+            );
+        }
+    }
+}
