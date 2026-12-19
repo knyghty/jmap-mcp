@@ -9,6 +9,8 @@ pub enum Capability {
     Core,
     /// `urn:ietf:params:jmap:mail`.
     Mail,
+    /// `urn:ietf:params:jmap:submission`, which identities and sending need.
+    Submission,
 }
 
 impl Capability {
@@ -17,6 +19,7 @@ impl Capability {
         match self {
             Self::Core => "urn:ietf:params:jmap:core",
             Self::Mail => "urn:ietf:params:jmap:mail",
+            Self::Submission => "urn:ietf:params:jmap:submission",
         }
     }
 }

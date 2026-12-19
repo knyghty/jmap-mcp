@@ -1,6 +1,7 @@
 //! The tool catalog: what each tool needs and how it may change data.
 
 mod account;
+mod compose;
 mod email;
 mod mailbox;
 mod organize;
@@ -72,6 +73,21 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Mail,
         name: "delete_emails",
     },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Mail,
+        name: "create_draft",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Mail,
+        name: "upload_attachment",
+    },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Submission,
+        name: "list_identities",
+    },
 ];
 
 /// How a tool affects data.
@@ -108,6 +124,7 @@ pub fn router() -> ToolRouter<JmapServer> {
     router.merge(JmapServer::mailbox_router());
     router.merge(JmapServer::email_router());
     router.merge(JmapServer::organize_router());
+    router.merge(JmapServer::compose_router());
     router
 }
 

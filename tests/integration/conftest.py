@@ -3,6 +3,7 @@ from __future__ import annotations
 import imaplib
 import json
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -67,6 +68,28 @@ class Mcp:
 
 class ToolError(Exception):
     pass
+
+
+def count(imap: imaplib.IMAP4, mailbox: str, criteria: str) -> int:
+    status, _ = imap.select(f'"{mailbox}"', readonly=True)
+    assert status == "OK", mailbox
+    status, found = imap.search(None, criteria)
+    assert status == "OK"
+    assert isinstance(found[0], bytes)
+    return len(found[0].split())
+
+
+def special_use(imap: imaplib.IMAP4, flag: str) -> str:
+    _, listed = imap.list()
+    for line in listed:
+        assert isinstance(line, bytes)
+        decoded = line.decode()
+        if flag in decoded:
+            match = re.search(r'"([^"]+)"$|(\S+)$', decoded)
+            assert match is not None
+            return match.group(1) or match.group(2)
+    msg = f"no mailbox has {flag}"
+    raise AssertionError(msg)
 
 
 @asynccontextmanager

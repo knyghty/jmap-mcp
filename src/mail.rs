@@ -3,15 +3,26 @@
 use chrono::DateTime;
 use jmap_client::email::{Email, EmailAddress, EmailBodyPart};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// An email address with an optional display name.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Address {
     /// The address itself.
     pub email: String,
     /// The display name.
     pub name: Option<String>,
+}
+
+impl From<Address> for EmailAddress {
+    #[inline]
+    fn from(address: Address) -> Self {
+        match address.name {
+            Some(name) => (name, address.email).into(),
+            None => address.email.into(),
+        }
+    }
 }
 
 /// An attachment or inline part of a message.
