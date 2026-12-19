@@ -292,6 +292,24 @@ pub async fn id_for_role(target: &Target<'_>, role: &str) -> Result<String, Erro
         .ok_or_else(|| error::invalid(format!("no mailbox has the role {role}")))
 }
 
+/// Returns the mailbox ID given directly or by role, or nothing if neither is given.
+///
+/// # Errors
+///
+/// Fails if both are given, or if the role lookup fails.
+pub async fn resolve(
+    target: &Target<'_>,
+    id: Option<String>,
+    role: Option<&str>,
+) -> Result<Option<String>, ErrorData> {
+    match (id, role) {
+        (Some(_), Some(_)) => Err(error::invalid("give mailbox_id or mailbox_role, not both")),
+        (Some(given), None) => Ok(Some(given)),
+        (None, Some(name)) => id_for_role(target, name).await.map(Some),
+        (None, None) => Ok(None),
+    }
+}
+
 /// Converts mailboxes to their reported form and sorts them by path.
 fn describe(mailboxes: &[Mailbox]) -> Vec<MailboxInfo> {
     let parents: BTreeMap<String, (String, Option<String>)> = mailboxes

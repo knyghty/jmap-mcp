@@ -14,7 +14,7 @@ cargo install --git https://github.com/knyghty/jmap-mcp
 
 ## Configure
 
-Give the server one JMAP account with flags or environment variables. Use a bearer token if your server issues API tokens:
+Give the server one JMAP account with flags or environment variables. If your server issues API tokens, use a bearer token:
 
 ```sh
 jmap-mcp --url https://jmap.example.com --token-file ~/.config/jmap-mcp/token
@@ -47,7 +47,7 @@ Set `JMAP_MCP_LOG` to `debug`, `info`, `warn` or `error` to change the log level
 
 ### Configuration file
 
-A configuration file can define more than one account. The server reads `$XDG_CONFIG_HOME/jmap-mcp/config.toml` or `~/.config/jmap-mcp/config.toml` if it exists. Use `--config` to give another path.
+A configuration file can define more than one account. When `$XDG_CONFIG_HOME/jmap-mcp/config.toml` or `~/.config/jmap-mcp/config.toml` exists, the server reads it. Use `--config` to give another path.
 
 ```toml
 read_only = false
@@ -110,6 +110,9 @@ Add the server to `claude_desktop_config.json`:
 | `get_email` | Mail | No |
 | `get_thread` | Mail | No |
 | `get_attachment` | Mail | No |
+| `update_emails` | Mail | Yes |
+| `move_emails` | Mail | Yes |
+| `delete_emails` | Mail | Yes |
 
 ## Development
 
@@ -122,7 +125,7 @@ cargo build
 uv run pytest
 ```
 
-The integration suite starts Stalwart in Docker on ports 443 and 10143. It checks each tool's effect with an independent IMAP client. The suite fails if a tool has no integration test.
+The integration suite starts Stalwart in Docker on ports 443 and 10143. It checks each tool's effect with an independent IMAP client. When a tool has no integration test, the suite fails.
 
 ## License
 

@@ -379,14 +379,12 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Mail,
         )?;
-        let mailbox_id = match (&args.mailbox_id, &args.mailbox_role) {
-            (Some(_), Some(_)) => {
-                return Err(error::invalid("give mailbox_id or mailbox_role, not both"));
-            }
-            (Some(id), None) => Some(id.clone()),
-            (None, Some(role)) => Some(mailbox::id_for_role(&target, role).await?),
-            (None, None) => None,
-        };
+        let mailbox_id = mailbox::resolve(
+            &target,
+            args.mailbox_id.clone(),
+            args.mailbox_role.as_deref(),
+        )
+        .await?;
         let conditions = conditions(&args, mailbox_id)?;
         let wants_snippets = args.text.is_some() || args.body.is_some() || args.subject.is_some();
         let limit = args.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
