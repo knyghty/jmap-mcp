@@ -106,6 +106,10 @@ Add the server to `claude_desktop_config.json`:
 | `create_mailbox` | Mail | Yes |
 | `update_mailbox` | Mail | Yes |
 | `delete_mailbox` | Mail | Yes |
+| `search_emails` | Mail | No |
+| `get_email` | Mail | No |
+| `get_thread` | Mail | No |
+| `get_attachment` | Mail | No |
 
 ## Development
 

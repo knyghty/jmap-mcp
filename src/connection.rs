@@ -4,17 +4,58 @@ use crate::config::{Auth, ConnectionSettings};
 use anyhow::{Context as _, bail};
 use core::time::Duration;
 use jmap_client::client::{Client, Credentials};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use reqwest::{header::CONTENT_TYPE, redirect::Policy};
 use url::Url;
 
 /// Time limit for one JMAP HTTP request.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Most redirects one download follows.
+const MAX_REDIRECTS: usize = 5;
+
 /// An authenticated JMAP client and the name tools use for it.
 pub struct Connection {
     /// The JMAP client, which holds the session.
     pub client: Client,
+    /// HTTP client for blob downloads, with the same TLS settings as the JMAP client.
+    pub http: reqwest::Client,
     /// Connection name from the configuration.
     pub name: String,
+}
+
+impl Connection {
+    /// Downloads a blob from any account of this connection.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the server refuses the download or the transfer breaks.
+    pub async fn download(&self, account_id: &str, blob_id: &str) -> anyhow::Result<Vec<u8>> {
+        let session = self.client.session();
+        let url = expand_download_url(
+            session.download_url(),
+            account_id,
+            blob_id,
+            "blob",
+            "application/octet-stream",
+        );
+        let mut headers = self.client.headers().clone();
+        headers.remove(CONTENT_TYPE);
+        let response = self
+            .http
+            .get(&url)
+            .headers(headers)
+            .send()
+            .await
+            .context("download request failed")?
+            .error_for_status()
+            .context("the server refused the download")?;
+        Ok(response
+            .bytes()
+            .await
+            .context("download broke off")?
+            .to_vec())
+    }
 }
 
 /// Connects to every configured server, in order.
@@ -29,12 +70,55 @@ pub async fn connect_all(settings: &[ConnectionSettings]) -> anyhow::Result<Vec<
             .await
             .with_context(|| format!("connection {}", entry.name))?;
         tracing::info!(connection = %entry.name, username = %client.session().username(), "connected");
+        let http = http_client(entry.accept_invalid_certs)?;
         connections.push(Connection {
             client,
+            http,
             name: entry.name.clone(),
         });
     }
     Ok(connections)
+}
+
+/// Expands the RFC 6570 level 1 variables of a JMAP download URL template.
+fn expand_download_url(
+    template: &str,
+    account_id: &str,
+    blob_id: &str,
+    name: &str,
+    content_type: &str,
+) -> String {
+    [
+        ("accountId", account_id),
+        ("blobId", blob_id),
+        ("name", name),
+        ("type", content_type),
+    ]
+    .into_iter()
+    .fold(template.to_owned(), |url, (variable, value)| {
+        url.replace(
+            &format!("{{{variable}}}"),
+            &utf8_percent_encode(value, NON_ALPHANUMERIC).to_string(),
+        )
+    })
+}
+
+/// Builds the HTTP client for downloads, which follows redirects only within the same host.
+fn http_client(accept_invalid_certs: bool) -> anyhow::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(TIMEOUT)
+        .danger_accept_invalid_certs(accept_invalid_certs)
+        .redirect(Policy::custom(|attempt| {
+            let same_host =
+                attempt.previous().first().and_then(Url::host_str) == attempt.url().host_str();
+            if attempt.previous().len() > MAX_REDIRECTS || !same_host {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
+        .build()
+        .context("failed to build the HTTP client")
 }
 
 /// Opens one JMAP session.
@@ -74,7 +158,22 @@ fn server_root(url: &str) -> anyhow::Result<(String, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::server_root;
+    use super::{expand_download_url, server_root};
+
+    #[test]
+    fn download_template_is_expanded_and_encoded() {
+        let url = expand_download_url(
+            "https://h/download/{accountId}/{blobId}/{name}?accept={type}",
+            "a1",
+            "b/2",
+            "report.pdf",
+            "application/pdf",
+        );
+        assert_eq!(
+            url,
+            "https://h/download/a1/b%2F2/report%2Epdf?accept=application%2Fpdf"
+        );
+    }
 
     #[test]
     fn session_url_reduces_to_origin() {
