@@ -49,7 +49,7 @@ jobs:
       - name: Run prek
         uses: j178/prek-action@v3.1.2
         with:
-          extra-args: --all-files --show-diff-on-failure
+          extra-args: --all-files
 
       - name: Verify the actions lockfile against GitHub
         env:
@@ -142,5 +142,5 @@ jobs:
       - name: Check that the binary is static and runs
         run: |
           binary="target/$TARGET/release/jmap-mcp"
-          file "$binary" | tee /dev/stderr | grep -q 'statically linked'
+          file "$binary" | tee /dev/stderr | grep -qE 'static(-pie)? linked'
           "$binary" --version
