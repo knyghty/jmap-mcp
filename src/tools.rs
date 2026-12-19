@@ -5,6 +5,7 @@ mod compose;
 mod email;
 mod mailbox;
 mod organize;
+mod send;
 
 use crate::{capability::Capability, server::JmapServer};
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -88,6 +89,11 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Submission,
         name: "list_identities",
     },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Submission,
+        name: "send_draft",
+    },
 ];
 
 /// How a tool affects data.
@@ -125,6 +131,7 @@ pub fn router() -> ToolRouter<JmapServer> {
     router.merge(JmapServer::email_router());
     router.merge(JmapServer::organize_router());
     router.merge(JmapServer::compose_router());
+    router.merge(JmapServer::send_router());
     router
 }
 

@@ -17,6 +17,8 @@ from mcp.types import CallToolResult, TextContent
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 
+    from mcp.client.session import ElicitationFnT
+
 ROOT = Path(__file__).resolve().parents[2]
 CONTAINER = "jmap-mcp-test-stalwart"
 CALLED: set[str] = set()
@@ -93,7 +95,12 @@ def special_use(imap: imaplib.IMAP4, flag: str) -> str:
 
 
 @asynccontextmanager
-async def connect(server: stalwart.Server, user: str, *flags: str) -> AsyncGenerator[Mcp]:
+async def connect(
+    server: stalwart.Server,
+    user: str,
+    *flags: str,
+    elicitation: ElicitationFnT | None = None,
+) -> AsyncGenerator[Mcp]:
     account = server.users[user]
     parameters = StdioServerParameters(
         command=binary(),
@@ -106,7 +113,10 @@ async def connect(server: stalwart.Server, user: str, *flags: str) -> AsyncGener
             "JMAP_MCP_LOG": "warn",
         },
     )
-    async with stdio_client(parameters) as (read, write), ClientSession(read, write) as session:
+    async with (
+        stdio_client(parameters) as (read, write),
+        ClientSession(read, write, elicitation_callback=elicitation) as session,
+    ):
         await session.initialize()
         client = Mcp(session)
         await client.tools()
@@ -119,12 +129,24 @@ async def alice(server: stalwart.Server) -> AsyncIterator[Mcp]:
         yield client
 
 
-@pytest.fixture
-def imap(server: stalwart.Server) -> Iterator[imaplib.IMAP4]:
-    account = server.users["alice"]
+def imap_login(server: stalwart.Server, user: str) -> imaplib.IMAP4:
+    account = server.users[user]
     connection = imaplib.IMAP4("127.0.0.1", server.imap_port)
     connection.starttls(stalwart.insecure_context())
     connection.login(account.address, account.password)
+    return connection
+
+
+@pytest.fixture
+def imap(server: stalwart.Server) -> Iterator[imaplib.IMAP4]:
+    connection = imap_login(server, "alice")
+    yield connection
+    connection.logout()
+
+
+@pytest.fixture
+def bob_imap(server: stalwart.Server) -> Iterator[imaplib.IMAP4]:
+    connection = imap_login(server, "bob")
     yield connection
     connection.logout()
 

@@ -28,6 +28,9 @@ pub struct Cli {
     /// Hide every tool that changes data.
     #[arg(long, env = "JMAP_MCP_READ_ONLY")]
     pub read_only: bool,
+    /// Send without asking the user to approve each message.
+    #[arg(long, env = "JMAP_MCP_SKIP_SEND_CONFIRMATION")]
+    pub skip_send_confirmation: bool,
     /// Bearer token, such as an OAuth access token or an API token.
     #[arg(long, env = "JMAP_MCP_TOKEN", hide_env_values = true)]
     pub token: Option<String>,

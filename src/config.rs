@@ -75,6 +75,8 @@ struct FileSettings {
     connections: Vec<FileConnection>,
     /// Hide every tool that changes data.
     read_only: Option<bool>,
+    /// Send without asking the user to approve each message.
+    skip_send_confirmation: Option<bool>,
     /// Tool allowlist.
     tools: Option<Vec<String>>,
 }
@@ -100,6 +102,8 @@ struct CredentialFields {
 /// The effective settings of a run.
 #[derive(Debug)]
 pub struct Settings {
+    /// Whether the user must approve each message before it is sent.
+    pub confirm_sends: bool,
     /// Every connection, in configuration order.
     pub connections: Vec<ConnectionSettings>,
     /// Which tools the server exposes.
@@ -198,6 +202,8 @@ impl Settings {
         };
         let policy = Policy::new(cli.read_only || file.read_only.unwrap_or(false), tools);
         Ok(Self {
+            confirm_sends: !(cli.skip_send_confirmation
+                || file.skip_send_confirmation.unwrap_or(false)),
             connections,
             policy,
         })
