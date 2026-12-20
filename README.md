@@ -6,7 +6,7 @@ The server reads the JMAP session of each account. It offers only the tools that
 
 ## Install
 
-For Claude Desktop on macOS or Windows, download `jmap-mcp.mcpb` from the [latest release](https://github.com/knyghty/jmap-mcp/releases/latest) and open it. Claude Desktop asks for the server address and either a user name and password or an API token, and keeps the secrets in the system keychain.
+For Claude Desktop on macOS or Windows, download `jmap-mcp.mcpb` from the [latest release](https://github.com/knyghty/jmap-mcp/releases/latest) and open it. Claude Desktop asks for the server address and your login: a user name and password, or an API token. It keeps the secrets in the system keychain.
 
 Each release also has static binaries for Linux, macOS and Windows. To install from source, use Cargo:
 
