@@ -153,12 +153,22 @@ pub struct Settings {
 
 impl CredentialFields {
     /// Builds the authentication method from the credential fields.
+    ///
+    /// An empty value counts as unset, as when a form leaves a field blank.
     fn into_auth(self, connection: &str) -> anyhow::Result<Auth> {
-        let token = one_secret(self.token, self.token_file, self.token_command)
-            .with_context(|| format!("connection {connection}: more than one token source"))?;
-        let password = one_secret(self.password, self.password_file, self.password_command)
-            .with_context(|| format!("connection {connection}: more than one password source"))?;
-        match (token, password, self.username) {
+        let token = one_secret(
+            present(self.token),
+            self.token_file,
+            present(self.token_command),
+        )
+        .with_context(|| format!("connection {connection}: more than one token source"))?;
+        let password = one_secret(
+            present(self.password),
+            self.password_file,
+            present(self.password_command),
+        )
+        .with_context(|| format!("connection {connection}: more than one password source"))?;
+        match (token, password, present(self.username)) {
             (Some(found), None, None) => Ok(Auth::Bearer { token: found }),
             (None, Some(found), Some(username)) => Ok(Auth::Basic {
                 password: found,
@@ -308,6 +318,11 @@ fn default_config_path() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// Returns the value unless it is empty.
+fn present(value: Option<String>) -> Option<String> {
+    value.filter(|text| !text.is_empty())
+}
+
 /// Returns at most one secret from the three possible sources.
 fn one_secret(
     value: Option<String>,
@@ -370,6 +385,27 @@ mod tests {
         ]))
         .unwrap_err();
         assert!(error.to_string().contains("username"));
+    }
+
+    #[test]
+    fn empty_fields_count_as_unset() {
+        let settings = Settings::load(&cli(&[
+            "--url",
+            "https://jmap.example.com",
+            "--token",
+            "t",
+            "--username",
+            "",
+            "--password",
+            "",
+        ]))
+        .unwrap();
+        assert_eq!(
+            settings.connections[0].auth,
+            Auth::Bearer {
+                token: Secret::Value("t".to_owned())
+            }
+        );
     }
 
     #[test]
