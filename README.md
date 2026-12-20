@@ -131,6 +131,11 @@ Add the server to `claude_desktop_config.json`:
 | `create_calendar` | Calendars | Yes |
 | `update_calendar` | Calendars | Yes |
 | `delete_calendar` | Calendars | Yes |
+| `search_events` | Calendars | No |
+| `get_event` | Calendars | No |
+| `create_event` | Calendars | Yes |
+| `update_event` | Calendars | Yes |
+| `delete_event` | Calendars | Yes |
 
 ### Sending
 
@@ -139,6 +144,10 @@ To reply or forward, call `create_draft` with `in_reply_to_id` or `forward_id`, 
 To send later, give `send_draft` a `send_at` time. If the account does not advertise `maxDelayedSend`, `send_draft` refuses the time. A cancelled send goes back to the drafts mailbox.
 
 If your client supports MCP form elicitation, the server asks you to approve each message. The prompt shows the sender, recipients, subject, attachments and the start of the body. Other clients get a preview and a one-time token from the first `send_draft` call. The token works once, for that draft only, for ten minutes. The model can make the second call by itself, so in these clients your client's tool approval is the only check. Read the preview, then approve the second call. Do not let your client approve `send_draft` calls automatically.
+
+### Calendars
+
+Events are JSCalendar objects. Give `start` as a local time and the zone in `timeZone`. JSCalendar 2.0 servers ignore the RFC 8984 `recurrenceRules` list, so the server turns a list with one rule into `recurrenceRule` and refuses longer lists. To change or delete one occurrence of a repeating event, give its start as `recurrence_id`. The event tools send no invitations or cancellations.
 
 ## Development
 
