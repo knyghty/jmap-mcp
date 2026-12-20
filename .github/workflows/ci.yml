@@ -104,6 +104,9 @@ jobs:
       - name: Run the integration suite
         run: uv run --frozen pytest -v
 
+      - name: Run the Cyrus suite
+        run: uv run --frozen pytest -v tests/cyrus
+
   static:
     name: static build (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
