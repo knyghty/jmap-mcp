@@ -127,6 +127,10 @@ Add the server to `claude_desktop_config.json`:
 | `save_sieve_script` | Sieve | Yes |
 | `activate_sieve_script` | Sieve | Yes |
 | `delete_sieve_script` | Sieve | Yes |
+| `list_calendars` | Calendars | No |
+| `create_calendar` | Calendars | Yes |
+| `update_calendar` | Calendars | Yes |
+| `delete_calendar` | Calendars | Yes |
 
 ### Sending
 

@@ -81,6 +81,7 @@ async def test_allowlist(server: stalwart.Server) -> None:
     async with connect(server, "alice", "--tools", "list_*,delete_mailbox") as client:
         assert await client.tools() == {
             "list_accounts",
+            "list_calendars",
             "list_identities",
             "list_mailboxes",
             "list_scheduled",

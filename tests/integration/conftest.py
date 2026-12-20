@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import base64
 import imaplib
 import json
 import os
 import re
+import urllib.parse
+import urllib.request
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -80,6 +83,38 @@ def count(imap: imaplib.IMAP4, mailbox: str, criteria: str) -> int:
     assert status == "OK"
     assert isinstance(found[0], bytes)
     return len(found[0].split())
+
+
+def dav(server: stalwart.Server, user: str, method: str, path: str, body: str = "") -> str:
+    account = server.users[user]
+    request = urllib.request.Request(  # noqa: S310
+        f"{server.url}{path}", data=body.encode(), method=method
+    )
+    token = base64.b64encode(f"{account.address}:{account.password}".encode()).decode()
+    request.add_header("Authorization", f"Basic {token}")
+    request.add_header("Content-Type", "application/xml")
+    request.add_header("Depth", "1")
+    with urllib.request.urlopen(request, context=stalwart.insecure_context()) as response:  # noqa: S310
+        return response.read().decode()
+
+
+def dav_home(server: stalwart.Server, user: str, kind: str) -> str:
+    return f"/dav/{kind}/{urllib.parse.quote(server.users[user].address)}/"
+
+
+def dav_collections(server: stalwart.Server, user: str, kind: str) -> dict[str, str]:
+    listing = dav(
+        server,
+        user,
+        "PROPFIND",
+        dav_home(server, user, kind),
+        '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/></d:prop>'
+        "</d:propfind>",
+    )
+    found = re.findall(
+        r"<D:href>([^<]+)</D:href>.*?<D:displayname>([^<]*)</D:displayname>", listing, re.DOTALL
+    )
+    return {name: href for href, name in found if href != dav_home(server, user, kind)}
 
 
 async def settle(imap: imaplib.IMAP4, mailbox: str, subject: str, expected: int) -> None:

@@ -1,10 +1,12 @@
 //! The tool catalog: what each tool needs and how it may change data.
 
 mod account;
+mod calendar;
 mod compose;
 mod email;
 mod mailbox;
 mod organize;
+mod raw;
 mod send;
 mod sieve;
 mod vacation;
@@ -136,6 +138,26 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Sieve,
         name: "delete_sieve_script",
     },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Calendars,
+        name: "list_calendars",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Calendars,
+        name: "create_calendar",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Calendars,
+        name: "update_calendar",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Calendars,
+        name: "delete_calendar",
+    },
 ];
 
 /// How a tool affects data.
@@ -176,6 +198,7 @@ pub fn router() -> ToolRouter<JmapServer> {
     router.merge(JmapServer::send_router());
     router.merge(JmapServer::vacation_router());
     router.merge(JmapServer::sieve_router());
+    router.merge(JmapServer::calendar_router());
     router
 }
 
