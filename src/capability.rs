@@ -7,6 +7,8 @@ use serde::Serialize;
 pub enum Capability {
     /// `urn:ietf:params:jmap:calendars`.
     Calendars,
+    /// `urn:ietf:params:jmap:contacts` (RFC 9610).
+    Contacts,
     /// `urn:ietf:params:jmap:core`, which every server has.
     Core,
     /// `urn:ietf:params:jmap:mail`.
@@ -24,6 +26,7 @@ impl Capability {
     pub const fn uri(self) -> &'static str {
         match self {
             Self::Calendars => "urn:ietf:params:jmap:calendars",
+            Self::Contacts => "urn:ietf:params:jmap:contacts",
             Self::Core => "urn:ietf:params:jmap:core",
             Self::Mail => "urn:ietf:params:jmap:mail",
             Self::Submission => "urn:ietf:params:jmap:submission",

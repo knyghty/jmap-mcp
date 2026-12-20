@@ -136,6 +136,15 @@ Add the server to `claude_desktop_config.json`:
 | `create_event` | Calendars | Yes |
 | `update_event` | Calendars | Yes |
 | `delete_event` | Calendars | Yes |
+| `list_address_books` | Contacts | No |
+| `create_address_book` | Contacts | Yes |
+| `update_address_book` | Contacts | Yes |
+| `delete_address_book` | Contacts | Yes |
+| `search_contacts` | Contacts | No |
+| `get_contact` | Contacts | No |
+| `create_contact` | Contacts | Yes |
+| `update_contact` | Contacts | Yes |
+| `delete_contact` | Contacts | Yes |
 
 ### Sending
 

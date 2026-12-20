@@ -131,6 +131,20 @@ def caldav_objects(server: stalwart.Server, user: str, collection: str) -> list[
     return [data.replace("\r\n ", "") for data in found]
 
 
+def carddav_objects(server: stalwart.Server, user: str, collection: str) -> list[str]:
+    report = dav(
+        server,
+        user,
+        "REPORT",
+        collection,
+        '<?xml version="1.0"?><c:addressbook-query xmlns:d="DAV:" '
+        'xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><c:address-data/></d:prop>'
+        "</c:addressbook-query>",
+    )
+    found = re.findall(r"<!\[CDATA\[(.*?)\]\]>", report, re.DOTALL)
+    return [data.replace("\r\n ", "") for data in found]
+
+
 async def settle(imap: imaplib.IMAP4, mailbox: str, subject: str, expected: int) -> None:
     with anyio.fail_after(30):
         while True:

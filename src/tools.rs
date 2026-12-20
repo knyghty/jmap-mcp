@@ -3,6 +3,7 @@
 mod account;
 mod calendar;
 mod compose;
+mod contact;
 mod email;
 mod event;
 mod mailbox;
@@ -184,6 +185,51 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Calendars,
         name: "delete_event",
     },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Contacts,
+        name: "list_address_books",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Contacts,
+        name: "create_address_book",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Contacts,
+        name: "update_address_book",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Contacts,
+        name: "delete_address_book",
+    },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Contacts,
+        name: "search_contacts",
+    },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Contacts,
+        name: "get_contact",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Contacts,
+        name: "create_contact",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Contacts,
+        name: "update_contact",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Contacts,
+        name: "delete_contact",
+    },
 ];
 
 /// How a tool affects data.
@@ -226,6 +272,7 @@ pub fn router() -> ToolRouter<JmapServer> {
     router.merge(JmapServer::sieve_router());
     router.merge(JmapServer::calendar_router());
     router.merge(JmapServer::event_router());
+    router.merge(JmapServer::contact_router());
     router
 }
 
