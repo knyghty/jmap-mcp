@@ -7,7 +7,11 @@ use crate::{
     error,
     mail::{self, Address},
     server::JmapServer,
-    tools::{AccountArgs, compose, mailbox},
+    tools::{
+        AccountArgs,
+        approve::{self, Decision},
+        compose, mailbox,
+    },
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use jmap_client::{
@@ -19,7 +23,7 @@ use jmap_client::{
 use rmcp::{
     ErrorData, RoleServer,
     handler::server::wrapper::{Json, Parameters},
-    service::{ElicitationError, ElicitationMode, RequestContext},
+    service::RequestContext,
     tool, tool_router,
 };
 use schemars::JsonSchema;
@@ -83,15 +87,6 @@ pub struct ScheduledList {
     /// Sends that can still be cancelled.
     pub scheduled: Vec<Scheduled>,
 }
-
-/// The user's answer to a send prompt.
-#[derive(Debug, Deserialize, JsonSchema)]
-pub struct SendApproval {
-    /// Send the message.
-    pub send: bool,
-}
-
-rmcp::elicit_safe!(SendApproval);
 
 /// Arguments of `send_draft`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -165,46 +160,25 @@ impl JmapServer {
             subject: draft.subject().map(str::to_owned),
             to: mail::addresses(draft.to()),
         };
+        let identity_id = identity.id().unwrap_or_default().to_owned();
         let approval = Approval {
             account_id: target.account_id.clone(),
+            action: format!(
+                "send {} as {identity_id} at {:?}",
+                args.id,
+                send_at.map(|when| when.timestamp())
+            ),
             connection: target.connection.name.clone(),
-            email_id: args.id.clone(),
-            identity_id: identity.id().unwrap_or_default().to_owned(),
-            send_at: send_at.map(|when| when.timestamp()),
         };
-        if self.confirm_sends() {
-            let can_ask = context
-                .protocol_version()
-                .is_none_or(|version| version.has_initialize())
-                && context
-                    .peer
-                    .supported_elicitation_modes()
-                    .contains(&ElicitationMode::Form);
-            if can_ask {
-                let approved = match context.peer.elicit::<SendApproval>(prompt(&preview)).await {
-                    Ok(answer) => answer.is_some_and(|given| given.send),
-                    Err(ElicitationError::Service(failure)) => {
-                        return Err(error::invalid(format!(
-                            "could not ask the user to approve the send: {failure}"
-                        )));
-                    }
-                    Err(_) => false,
-                };
-                if !approved {
-                    return Ok(Json(outcome("declined", preview, None, None)));
-                }
-            } else if let Some(token) = args.confirmation_token.as_deref() {
-                if !self.confirmations().redeem(token, &approval) {
-                    return Err(error::invalid(
-                        "the confirmation token is unknown, used, expired or for another message",
-                    ));
-                }
-            } else {
-                let token = self.confirmations().issue(approval);
-                return Ok(Json(outcome("confirm", preview, Some(token), None)));
+        let token = args.confirmation_token.as_deref();
+        match approve::decide(self, &context, approval, token, prompt(&preview)).await? {
+            Decision::Approved => {}
+            Decision::Confirm(issued) => {
+                return Ok(Json(outcome("confirm", preview, Some(issued), None)));
             }
+            Decision::Declined => return Ok(Json(outcome("declined", preview, None, None))),
         }
-        let submission_id = submit(&target, &args.id, &approval.identity_id, &preview).await?;
+        let submission_id = submit(&target, &args.id, &identity_id, &preview).await?;
         let status = if preview.send_at.is_some() {
             "scheduled"
         } else {

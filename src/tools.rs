@@ -1,6 +1,7 @@
 //! The tool catalog: what each tool needs and how it may change data.
 
 mod account;
+mod approve;
 mod availability;
 mod calendar;
 mod compose;
@@ -10,6 +11,7 @@ mod event;
 mod mailbox;
 mod organize;
 mod raw;
+mod rsvp;
 mod send;
 mod sieve;
 mod vacation;
@@ -236,6 +238,11 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Availability,
         name: "get_availability",
     },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Calendars,
+        name: "rsvp_event",
+    },
 ];
 
 /// How a tool affects data.
@@ -280,6 +287,7 @@ pub fn router() -> ToolRouter<JmapServer> {
     router.merge(JmapServer::event_router());
     router.merge(JmapServer::contact_router());
     router.merge(JmapServer::availability_router());
+    router.merge(JmapServer::rsvp_router());
     router
 }
 
