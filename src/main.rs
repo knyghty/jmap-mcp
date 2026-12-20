@@ -9,6 +9,7 @@ mod config;
 mod confirm;
 mod connection;
 mod error;
+mod http;
 mod jscalendar;
 mod mail;
 mod policy;
@@ -23,7 +24,8 @@ use rmcp::{ServiceExt as _, transport::stdio};
 use std::io::stderr;
 use tracing_subscriber::EnvFilter;
 
-/// Parses the command line, connects to every configured JMAP server and serves MCP over stdio.
+/// Parses the command line, connects to every configured JMAP server and serves MCP over
+/// streamable HTTP or stdio.
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -36,6 +38,9 @@ async fn main() -> anyhow::Result<()> {
     let settings = config::Settings::load(&arguments)?;
     let connections = connection::connect_all(&settings.connections).await?;
     let handler = server::JmapServer::new(connections, &settings.policy, settings.confirm_sends);
+    if let Some(http_settings) = settings.http {
+        return http::serve(handler, http_settings).await;
+    }
     handler
         .serve(stdio())
         .await

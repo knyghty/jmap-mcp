@@ -169,6 +169,7 @@ impl JmapServer {
                 send_at.map(|when| when.timestamp())
             ),
             connection: target.connection.name.clone(),
+            subject: None,
         };
         let token = args.confirmation_token.as_deref();
         match approve::decide(self, &context, approval, token, prompt(&preview)).await? {

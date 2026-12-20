@@ -20,6 +20,8 @@ pub struct Approval {
     pub action: String,
     /// Connection name.
     pub connection: String,
+    /// User of the HTTP request, which `approve::decide` fills in.
+    pub subject: Option<String>,
 }
 
 /// Tokens issued and not yet used.
@@ -68,6 +70,7 @@ mod tests {
             account_id: "a".to_owned(),
             action: action.to_owned(),
             connection: "c".to_owned(),
+            subject: None,
         }
     }
 

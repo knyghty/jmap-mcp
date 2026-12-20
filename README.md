@@ -99,6 +99,24 @@ Add the server to `claude_desktop_config.json`:
 }
 ```
 
+### Remote over HTTP
+
+Set `JMAP_MCP_HTTP_LISTEN` to serve MCP over streamable HTTP instead of stdio, for example to add the server to claude.ai as a custom connector. Put a TLS reverse proxy in front of it.
+
+```sh
+JMAP_MCP_HTTP_LISTEN=127.0.0.1:8080
+JMAP_MCP_HTTP_RESOURCE=https://mcp.example.com/mcp
+JMAP_MCP_HTTP_AUTHORIZATION_SERVER=https://jmap.example.com
+JMAP_MCP_HTTP_ALLOWED_CLIENTS=https://claude.ai/oauth/mcp-oauth-client-metadata
+JMAP_MCP_HTTP_ALLOWED_USERS=me@example.com
+```
+
+Every request needs an OAuth access token from the authorization server. The server will not start unless every setting above is set. jmap-mcp publishes OAuth protected resource metadata (RFC 9728) so that clients find the authorization server. It asks the authorization server about each token through token introspection (RFC 7662), and it sends the token itself as the credential, as Stalwart allows.
+
+To pass, a token must be active and unexpired, and its client ID and user name must be on the lists. If the token names an audience, the audience must be the resource URL. Stalwart tokens name no audience, so the client list is what stops a token issued to another app, such as a mail client. A client that registers itself gets a new client ID. If the server refuses that client, it logs the ID. Add the ID to the list.
+
+Every allowed user can use every configured connection. JMAP requests use the configured credentials, never the caller's token. Confirmation tokens work only for the user who asked for them.
+
 ## Tools
 
 | Tool | Needs | Changes data |
@@ -154,7 +172,7 @@ To reply or forward, call `create_draft` with `in_reply_to_id` or `forward_id`, 
 
 To send later, give `send_draft` a `send_at` time. If the account does not advertise `maxDelayedSend`, `send_draft` refuses the time. A cancelled send goes back to the drafts mailbox.
 
-If your client supports MCP form elicitation, the server asks you to approve each message. The prompt shows the sender, recipients, subject, attachments and the start of the body. Other clients get a preview and a one-time token from the first `send_draft` call. The token works once, for that draft only, for ten minutes. The model can make the second call by itself, so in these clients your client's tool approval is the only check. Read the preview, then approve the second call. Do not let your client approve `send_draft` calls automatically.
+If your client supports MCP form elicitation, the server asks you to approve each message. The prompt shows the sender, recipients, subject, attachments and the start of the body. Other clients get a preview and a one-time token from the first `send_draft` call. The token works once, for that draft only, for ten minutes. The model can make the second call by itself, so in these clients your client's tool approval is the only approval step. Read the preview, then approve the second call. Do not let your client approve `send_draft` calls automatically.
 
 `rsvp_event` emails the organizer, so it asks for approval in the same way. `set_vacation` and Sieve scripts that reply or redirect make the server send mail later, with no approval step.
 
@@ -173,7 +191,7 @@ cargo build
 uv run pytest
 ```
 
-The integration suite starts Stalwart in Docker on ports 443 and 10143. It checks each tool's effect with an independent IMAP client. When a tool has no integration test, the suite fails.
+The integration suite starts Stalwart in Docker on ports 443 and 10143. It tests each tool's effect with an independent IMAP client. When a tool has no integration test, the suite fails.
 
 ## License
 
