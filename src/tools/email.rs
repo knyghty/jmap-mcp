@@ -267,15 +267,9 @@ impl JmapServer {
         )?;
         let bytes = target
             .connection
-            .download(&target.account_id, &args.blob_id)
+            .download(&target.account_id, &args.blob_id, MAX_ATTACHMENT_BYTES)
             .await
             .map_err(|failure| error::invalid(format!("{failure:#}")))?;
-        if bytes.len() > MAX_ATTACHMENT_BYTES {
-            return Err(error::invalid(format!(
-                "the attachment has {} bytes, more than the limit of {MAX_ATTACHMENT_BYTES}",
-                bytes.len()
-            )));
-        }
         let media_type = args
             .media_type
             .unwrap_or_else(|| "application/octet-stream".to_owned());
