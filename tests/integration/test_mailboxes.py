@@ -84,5 +84,6 @@ async def test_allowlist(server: stalwart.Server) -> None:
             "list_identities",
             "list_mailboxes",
             "list_scheduled",
+            "list_sieve_scripts",
             "delete_mailbox",
         }

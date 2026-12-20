@@ -9,6 +9,8 @@ pub enum Capability {
     Core,
     /// `urn:ietf:params:jmap:mail`.
     Mail,
+    /// `urn:ietf:params:jmap:sieve`, for filter scripts (RFC 9661).
+    Sieve,
     /// `urn:ietf:params:jmap:submission`, which identities and sending need.
     Submission,
     /// `urn:ietf:params:jmap:vacationresponse`.
@@ -22,6 +24,7 @@ impl Capability {
             Self::Core => "urn:ietf:params:jmap:core",
             Self::Mail => "urn:ietf:params:jmap:mail",
             Self::Submission => "urn:ietf:params:jmap:submission",
+            Self::Sieve => "urn:ietf:params:jmap:sieve",
             Self::Vacation => "urn:ietf:params:jmap:vacationresponse",
         }
     }

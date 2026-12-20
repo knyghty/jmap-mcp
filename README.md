@@ -123,6 +123,10 @@ Add the server to `claude_desktop_config.json`:
 | `cancel_scheduled` | Submission | Yes |
 | `get_vacation` | Vacation response | No |
 | `set_vacation` | Vacation response | Yes |
+| `list_sieve_scripts` | Sieve | No |
+| `save_sieve_script` | Sieve | Yes |
+| `activate_sieve_script` | Sieve | Yes |
+| `delete_sieve_script` | Sieve | Yes |
 
 ### Sending
 
