@@ -9,6 +9,7 @@ use crate::{
         raw,
     },
 };
+use chrono::DateTime;
 use rmcp::{
     ErrorData,
     handler::server::wrapper::{Json, Parameters},
@@ -120,8 +121,8 @@ impl JmapServer {
         let target = calendar::resolve(self, args.account.as_deref())?;
         let filter = raw::fields([
             ("inCalendar", args.calendar_id.map(Value::String)),
-            ("after", args.after.map(Value::String)),
-            ("before", args.before.map(Value::String)),
+            ("after", args.after.as_deref().map(utc_local).transpose()?),
+            ("before", args.before.as_deref().map(utc_local).transpose()?),
             ("text", args.text.map(Value::String)),
         ]);
         let query = raw::fields([
@@ -178,6 +179,7 @@ impl JmapServer {
         args.event
             .entry("@type")
             .or_insert_with(|| Value::String("Event".to_owned()));
+        args.event.entry("version").or_insert_with(|| json!("2.0"));
         let response = set(&target, json!({"create": {"new": args.event}})).await?;
         Ok(Json(Changed {
             id: raw::created(&response, "new")?,
@@ -305,4 +307,19 @@ async fn set(target: &Target<'_>, arguments: Value) -> Result<Value, ErrorData> 
     };
     map.insert("sendSchedulingMessages".to_owned(), Value::Bool(false));
     raw::call(target, USING, "CalendarEvent/set", map).await
+}
+
+/// Turns a UTC time into the `LocalDateTime` that `CalendarEvent/query` reads in `Etc/UTC`.
+///
+/// # Errors
+///
+/// Fails if the time is not RFC 3339.
+fn utc_local(time: &str) -> Result<Value, ErrorData> {
+    DateTime::parse_from_rfc3339(time)
+        .map(|parsed| json!(parsed.naive_utc().format("%Y-%m-%dT%H:%M:%S").to_string()))
+        .map_err(|failure| {
+            error::invalid(format!(
+                "{time} is not a UTC time such as 2026-03-01T00:00:00Z: {failure}"
+            ))
+        })
 }
