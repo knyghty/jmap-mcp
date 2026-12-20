@@ -211,11 +211,7 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Submission,
         )?;
-        let mut query = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut query = target.request();
         query
             .query_email_submission()
             .filter(Filter::undo_status(UndoStatus::Pending));
@@ -229,11 +225,7 @@ impl JmapServer {
                 scheduled: Vec::new(),
             }));
         }
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         request.get_email_submission().ids(ids);
         let scheduled = request
             .send_get_email_submission()
@@ -274,11 +266,7 @@ impl JmapServer {
         )?;
         let drafts = mailbox::id_for_role(&target, "drafts").await.ok();
         let sent = mailbox::id_for_role(&target, "sent").await.ok();
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         let submissions = request.set_email_submission();
         submissions
             .update(&args.id)
@@ -377,11 +365,7 @@ fn choose_identity<'list>(
 
 /// Fetches a draft and checks that it is one.
 async fn fetch_draft(target: &Target<'_>, id: &str) -> Result<Email, ErrorData> {
-    let mut request = target
-        .connection
-        .client
-        .build()
-        .account_id(&target.account_id);
+    let mut request = target.request();
     request.get_email().ids([id]).properties([
         Property::Id,
         Property::Keywords,
@@ -570,11 +554,7 @@ async fn submit(
 ) -> Result<String, ErrorData> {
     let drafts = mailbox::id_for_role(target, "drafts").await.ok();
     let sent = mailbox::id_for_role(target, "sent").await.ok();
-    let mut request = target
-        .connection
-        .client
-        .build()
-        .account_id(&target.account_id);
+    let mut request = target.request();
     let submissions = request.set_email_submission();
     let submission = submissions
         .create()

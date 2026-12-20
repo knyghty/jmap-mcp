@@ -91,11 +91,7 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Mail,
         )?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         request
             .set_email()
             .destroy(args.ids.iter().map(String::as_str));
@@ -216,11 +212,7 @@ async fn update<F>(
 where
     F: Fn(&mut Email<jmap_client::Set>),
 {
-    let mut request = target
-        .connection
-        .client
-        .build()
-        .account_id(&target.account_id);
+    let mut request = target.request();
     let email_set = request.set_email();
     for id in ids {
         patch(email_set.update(id));

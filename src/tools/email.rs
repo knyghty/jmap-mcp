@@ -289,11 +289,7 @@ impl JmapServer {
             Capability::Mail,
         )?;
         let limit = args.max_body_bytes.unwrap_or(DEFAULT_MAX_BODY_BYTES);
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         let get = request
             .get_email()
             .ids([args.id.as_str()])
@@ -341,11 +337,7 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Mail,
         )?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         request.get_thread().ids([args.id.as_str()]);
         let mut response = request
             .send_get_thread()
@@ -382,11 +374,7 @@ impl JmapServer {
         let conditions = conditions(&args, mailbox_id)?;
         let wants_snippets = args.text.is_some() || args.body.is_some() || args.subject.is_some();
         let limit = args.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         let query = request.query_email();
         if !conditions.is_empty() {
             query.filter(Filter::and(conditions.clone()));
@@ -604,11 +592,7 @@ fn sort_comparator(field: SortField) -> Comparator<EmailComparator> {
 
 /// Fetches summaries of messages, keeping the given order.
 async fn summaries(target: &Target<'_>, ids: &[String]) -> Result<Vec<Summary>, ErrorData> {
-    let mut request = target
-        .connection
-        .client
-        .build()
-        .account_id(&target.account_id);
+    let mut request = target.request();
     request
         .get_email()
         .ids(ids.iter().map(String::as_str))
