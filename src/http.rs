@@ -6,7 +6,7 @@ use alloc::sync::Arc;
 use anyhow::{Context as _, bail};
 use bytes::Bytes;
 use chrono::Utc;
-use core::convert::Infallible;
+use core::{convert::Infallible, time::Duration};
 use http::{HeaderMap, Method, Request, Response, StatusCode, header};
 use http_body_util::{BodyExt as _, Full, combinators::BoxBody};
 use hyper::{body::Incoming, service::service_fn};
@@ -19,8 +19,14 @@ use rmcp::transport::streamable_http_server::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, signal::ctrl_c, time::sleep};
 use url::{Url, form_urlencoded};
+
+/// How long to wait after a failed accept, such as when no file descriptor is free.
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
+
+/// How long the authorization server has to answer an introspection request.
+const INTROSPECTION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The user that the access token of a request was issued to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +67,8 @@ enum Refusal {
     Forbidden,
     /// The token is missing, unknown, expired or for another resource.
     Unauthorized,
+    /// The authorization server did not answer.
+    Unavailable,
 }
 
 /// Decides which requests reach the MCP service.
@@ -103,13 +111,17 @@ impl Gate {
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(body)
             .send()
-            .await
-            .and_then(reqwest::Response::error_for_status);
+            .await;
         let bytes = match response {
-            Ok(found) => found.bytes().await.unwrap_or_default(),
+            Ok(found) if found.status().is_success() => found.bytes().await.unwrap_or_default(),
+            Ok(found) if found.status().is_client_error() => return Err(Refusal::Unauthorized),
+            Ok(found) => {
+                tracing::warn!("token introspection answered {}", found.status());
+                return Err(Refusal::Unavailable);
+            }
             Err(failure) => {
                 tracing::warn!("token introspection failed: {failure}");
-                return Err(Refusal::Unauthorized);
+                return Err(Refusal::Unavailable);
             }
         };
         let introspection = serde_json::from_slice(&bytes).unwrap_or_default();
@@ -167,6 +179,7 @@ impl Gate {
                     self.metadata_url
                 )),
             ),
+            Refusal::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, None),
         };
         let mut response = Response::new(Full::new(Bytes::new()).boxed());
         *response.status_mut() = status;
@@ -179,7 +192,7 @@ impl Gate {
     }
 }
 
-/// Serves MCP over streamable HTTP until the listener fails.
+/// Serves MCP over streamable HTTP until an interrupt signal arrives.
 ///
 /// # Errors
 ///
@@ -196,6 +209,7 @@ pub async fn serve(handler: JmapServer, settings: HttpSettings) -> anyhow::Resul
     let metadata_path = format!("/.well-known/oauth-protected-resource{suffix}");
     let client = reqwest::Client::builder()
         .danger_accept_invalid_certs(settings.accept_invalid_certs)
+        .timeout(INTROSPECTION_TIMEOUT)
         .build()?;
     let introspection = introspection_endpoint(&client, &settings.authorization_server).await?;
     let metadata = serde_json::to_vec(&json!({
@@ -225,7 +239,18 @@ pub async fn serve(handler: JmapServer, settings: HttpSettings) -> anyhow::Resul
         .with_context(|| format!("failed to listen on {}", gate.settings.listen))?;
     tracing::info!("serving MCP on {}", gate.settings.listen);
     loop {
-        let (stream, _) = listener.accept().await?;
+        let accepted = tokio::select! {
+            accepted = listener.accept() => accepted,
+            _ = ctrl_c() => return Ok(()),
+        };
+        let stream = match accepted {
+            Ok((found, _)) => found,
+            Err(failure) => {
+                tracing::warn!("could not accept a connection: {failure}");
+                sleep(ACCEPT_BACKOFF).await;
+                continue;
+            }
+        };
         let connection_gate = Arc::clone(&gate);
         let connection_service = Arc::clone(&service);
         tokio::spawn(async move {

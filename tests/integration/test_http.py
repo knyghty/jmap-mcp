@@ -2,23 +2,25 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import socket
 import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import asynccontextmanager, contextmanager
 from typing import TYPE_CHECKING, Any
 
 import anyio
 import httpx2
 import pytest
 import stalwart
-from conftest import Mcp, binary
+from conftest import Mcp, ToolError, binary
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import AsyncGenerator, Generator, Iterator
 
 pytestmark = pytest.mark.anyio
 
@@ -113,6 +115,13 @@ class Endpoint:
 
 @pytest.fixture(scope="module")
 def endpoint(server: stalwart.Server) -> Iterator[Endpoint]:
+    with run(server, ["alice"]) as found:
+        yield found
+
+
+@contextmanager
+def run(server: stalwart.Server, users: list[str]) -> Generator[Endpoint]:
+    """Serve alice's account over HTTP to the given users."""
     allowed = register(server, "allowed")
     other = register(server, "other")
     with socket.socket() as probe:
@@ -133,7 +142,7 @@ def endpoint(server: stalwart.Server) -> Iterator[Endpoint]:
             "JMAP_MCP_HTTP_RESOURCE": found.url,
             "JMAP_MCP_HTTP_AUTHORIZATION_SERVER": server.url,
             "JMAP_MCP_HTTP_ALLOWED_CLIENTS": allowed,
-            "JMAP_MCP_HTTP_ALLOWED_USERS": alice.address,
+            "JMAP_MCP_HTTP_ALLOWED_USERS": ",".join(server.users[user].address for user in users),
         },
     )
     try:
@@ -168,16 +177,37 @@ def test_refuses_bad_tokens(endpoint: Endpoint) -> None:
     assert status(endpoint.url, headers)[0] in MISDIRECTED
 
 
-async def test_serves_mcp_to_an_allowed_token(endpoint: Endpoint) -> None:
-    token = access_token(endpoint.server, endpoint.allowed, "alice", endpoint.url)
+@asynccontextmanager
+async def session(endpoint: Endpoint, user: str) -> AsyncGenerator[Mcp]:
+    token = access_token(endpoint.server, endpoint.allowed, user, endpoint.url)
     http = httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"})
     async with (
         http,
         streamable_http_client(endpoint.url, http_client=http) as (read, write),
-        ClientSession(read, write) as session,
+        ClientSession(read, write) as opened,
     ):
-        await session.initialize()
-        client = Mcp(session)
+        await opened.initialize()
+        yield Mcp(opened)
+
+
+async def test_serves_mcp_to_an_allowed_token(endpoint: Endpoint) -> None:
+    async with session(endpoint, "alice") as client:
         with anyio.fail_after(30):
             mailboxes = await client.call("list_mailboxes")
         assert any(box["role"] == "inbox" for box in mailboxes["mailboxes"])
+
+
+async def test_confirmation_token_works_only_for_its_user(server: stalwart.Server) -> None:
+    subject = f"bound {secrets.token_hex(4)}"
+    with run(server, ["alice", "bob"]) as both:
+        async with session(both, "bob") as bob, session(both, "alice") as alice:
+            draft = await bob.call(
+                "create_draft",
+                {"to": [{"email": "alice@example.org"}], "subject": subject, "body": "Hi.\n"},
+            )
+            issued = (await bob.call("send_draft", {"id": draft["id"]}))["confirmationToken"]
+            with pytest.raises(ToolError, match="token"):
+                await alice.call("send_draft", {"id": draft["id"], "confirmation_token": issued})
+            again = (await bob.call("send_draft", {"id": draft["id"]}))["confirmationToken"]
+            sent = await bob.call("send_draft", {"id": draft["id"], "confirmation_token": again})
+            assert sent["status"] == "sent"

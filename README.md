@@ -105,17 +105,19 @@ Set `JMAP_MCP_HTTP_LISTEN` to serve MCP over streamable HTTP instead of stdio, f
 
 ```sh
 JMAP_MCP_HTTP_LISTEN=127.0.0.1:8080
-JMAP_MCP_HTTP_RESOURCE=https://mcp.example.com/mcp
+JMAP_MCP_HTTP_RESOURCE=https://jmap.example.com/mcp
 JMAP_MCP_HTTP_AUTHORIZATION_SERVER=https://jmap.example.com
-JMAP_MCP_HTTP_ALLOWED_CLIENTS=https://claude.ai/oauth/mcp-oauth-client-metadata
+JMAP_MCP_HTTP_ALLOWED_CLIENTS=<client ID from the log>
 JMAP_MCP_HTTP_ALLOWED_USERS=me@example.com
 ```
 
-Every request needs an OAuth access token from the authorization server. The server will not start unless every setting above is set. jmap-mcp publishes OAuth protected resource metadata (RFC 9728) so that clients find the authorization server. It asks the authorization server about each token through token introspection (RFC 7662), and it sends the token itself as the credential, as Stalwart allows.
+Every request needs an OAuth access token from the authorization server. The server will not start unless every setting above is set. jmap-mcp publishes OAuth protected resource metadata (RFC 9728) so that clients find the authorization server. It asks the authorization server about each token through token introspection (RFC 7662), and it sends the token itself as the credential. Stalwart accepts this, but other authorization servers can ask for client credentials, which jmap-mcp does not send yet.
 
-To pass, a token must be active and unexpired, and its client ID and user name must be on the lists. If the token names an audience, the audience must be the resource URL. Stalwart tokens name no audience, so the client list is what stops a token issued to another app, such as a mail client. A client that registers itself gets a new client ID. If the server refuses that client, it logs the ID. Add the ID to the list.
+Stalwart issues tokens only for resources on its own host. Serve jmap-mcp under a path of the Stalwart host, as in the example. The reverse proxy must send that path and `/.well-known/oauth-protected-resource/mcp` to jmap-mcp.
 
-Every allowed user can use every configured connection. JMAP requests use the configured credentials, never the caller's token. Confirmation tokens work only for the user who asked for them.
+To pass, a token must be active and unexpired, and its client ID and user name must be on the lists. If the token names an audience, the audience must be the resource URL. Stalwart tokens name no audience, so the client list is what stops a token issued to another app, such as a mail client. If the server refuses a client, it logs the client ID. Add the ID to the list. Claude identifies itself with a client ID metadata document, so its client ID is a URL that stays the same.
+
+Every allowed user can use every configured connection. JMAP requests use the configured credentials, never the caller's token. Confirmation tokens work only for the user who asked for them. The caller's token also works directly against the JMAP server. The read-only mode, the tool list and send approval do not limit a client that uses it there.
 
 ## Tools
 
