@@ -10,7 +10,7 @@ use crate::{
     tools::{
         AccountArgs,
         approve::{self, Decision},
-        compose, mailbox,
+        compose, mailbox, raw,
     },
 };
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -28,6 +28,10 @@ use rmcp::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+/// The capabilities that mail methods need.
+const MAIL: &[&str] = &["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"];
 
 /// What the recipient will see, shown to the user before a send.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -180,6 +184,9 @@ impl JmapServer {
             Decision::Declined => return Ok(Json(outcome("declined", preview, None, None))),
         }
         let submission_id = submit(&target, &args.id, &identity_id, &preview).await?;
+        if let Err(failure) = mark_original(&target, &args.id).await {
+            tracing::warn!("sent, but could not mark the original: {}", failure.message);
+        }
         let status = if preview.send_at.is_some() {
             "scheduled"
         } else {
@@ -436,6 +443,85 @@ fn prompt(preview: &Preview) -> String {
         preview.attachments.join(", "),
         preview.excerpt.as_deref().unwrap_or(""),
     )
+}
+
+/// Marks the message that a sent reply or forward came from, as RFC 8621 section 2.1 asks.
+///
+/// A reply names the original in `In-Reply-To` and marks it `$answered`. A forward names it
+/// only as the last `References` entry and marks it `$forwarded`.
+///
+/// # Errors
+///
+/// Fails if a JMAP call fails or the server refuses the update.
+async fn mark_original(target: &Target<'_>, draft_id: &str) -> Result<(), ErrorData> {
+    let draft = raw::call(
+        target,
+        MAIL,
+        "Email/get",
+        raw::fields([
+            ("ids", Some(json!([draft_id]))),
+            (
+                "properties",
+                Some(json!(["inReplyTo", "references", "threadId"])),
+            ),
+        ]),
+    )
+    .await?;
+    let found = |pointer: &str| draft.pointer(pointer).cloned().unwrap_or_default();
+    let ids = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let in_reply_to = ids(&found("/list/0/inReplyTo"));
+    let references = ids(&found("/list/0/references"));
+    let (keyword, message_id) = match (in_reply_to.first(), references.last()) {
+        (Some(id), _) => ("$answered", id.clone()),
+        (None, Some(id)) => ("$forwarded", id.clone()),
+        (None, None) => return Ok(()),
+    };
+    let thread = raw::call(
+        target,
+        MAIL,
+        "Thread/get",
+        raw::fields([("ids", Some(json!([found("/list/0/threadId")])))]),
+    )
+    .await?;
+    let members = raw::call(
+        target,
+        MAIL,
+        "Email/get",
+        raw::fields([
+            ("ids", thread.pointer("/list/0/emailIds").cloned()),
+            ("properties", Some(json!(["messageId"]))),
+        ]),
+    )
+    .await?;
+    let originals: Vec<String> = ids(&members.get("list").cloned().unwrap_or_default())
+        .iter()
+        .filter(|email| {
+            email
+                .get("messageId")
+                .and_then(Value::as_array)
+                .is_some_and(|own| own.contains(&message_id))
+        })
+        .filter_map(|email| email.get("id").and_then(Value::as_str))
+        .filter(|id| *id != draft_id)
+        .map(str::to_owned)
+        .collect();
+    if originals.is_empty() {
+        return Ok(());
+    }
+    let update: Map<String, Value> = originals
+        .iter()
+        .map(|id| (id.clone(), json!({format!("keywords/{keyword}"): true})))
+        .collect();
+    let response = raw::call(
+        target,
+        MAIL,
+        "Email/set",
+        raw::fields([("update", Some(Value::Object(update)))]),
+    )
+    .await?;
+    originals
+        .iter()
+        .try_for_each(|id| raw::updated(&response, id))
 }
 
 /// Submits a draft, then moves it from the drafts mailbox to the sent mailbox.

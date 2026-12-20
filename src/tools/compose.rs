@@ -174,7 +174,7 @@ impl JmapServer {
         let mut threading = None;
         if let Some(id) = source {
             let (original, files) = fetch_original(&target, &id).await?;
-            threading = apply_original(&mut args, &original, &own);
+            threading = Some(apply_original(&mut args, &original, &own));
             if args.forward_id.is_some() {
                 args.attachments.extend(files);
             }
@@ -205,7 +205,10 @@ impl JmapServer {
             draft.bcc(args.bcc);
         }
         if let Some((in_reply_to, references)) = threading {
-            draft.in_reply_to(in_reply_to).references(references);
+            if !in_reply_to.is_empty() {
+                draft.in_reply_to(in_reply_to);
+            }
+            draft.references(references);
         }
         if let Some(subject) = args.subject {
             draft.subject(subject);
@@ -314,12 +317,15 @@ impl JmapServer {
     }
 }
 
-/// Fills a reply or forward from the original. Returns the threading headers of a reply.
+/// Fills a reply or forward from the original. Returns its `In-Reply-To` and `References`.
+///
+/// A forward has no `In-Reply-To`, but its `References` end with the original, so that
+/// `send_draft` can mark the original `$forwarded`.
 fn apply_original(
     args: &mut CreateDraftArgs,
     original: &Original,
     own: &str,
-) -> Option<(Vec<String>, Vec<String>)> {
+) -> (Vec<String>, Vec<String>) {
     let text = args.body.take().unwrap_or_default();
     if args.in_reply_to_id.is_some() {
         let (to, cc) = quote::reply_recipients(original, args.reply_all, own);
@@ -332,12 +338,12 @@ fn apply_original(
         args.subject
             .get_or_insert_with(|| quote::prefixed("Re:", &original.subject));
         args.body = Some(quote::reply_body(&text, original));
-        Some((original.message_id.clone(), quote::references(original)))
+        (original.message_id.clone(), quote::references(original))
     } else {
         args.subject
             .get_or_insert_with(|| quote::prefixed("Fwd:", &original.subject));
         args.body = Some(quote::forward_body(&text, original));
-        None
+        (Vec::new(), quote::references(original))
     }
 }
 
