@@ -25,6 +25,62 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// Calls one JMAP method that the typed client does not know, and returns its arguments.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the request fails, the server answers with a method error, or the reply is not
+    /// a JMAP response.
+    pub async fn call(
+        &self,
+        using: &[&str],
+        method: &str,
+        arguments: serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        let body = serde_json::json!({
+            "using": using,
+            "methodCalls": [[method, arguments, "0"]],
+        });
+        let bytes = self
+            .http
+            .post(self.client.session().api_url())
+            .headers(self.client.headers().clone())
+            .header(CONTENT_TYPE, "application/json")
+            .body(serde_json::to_vec(&body)?)
+            .send()
+            .await
+            .context("JMAP request failed")?
+            .error_for_status()
+            .context("the server refused the JMAP request")?
+            .bytes()
+            .await
+            .context("JMAP response broke off")?;
+        let reply: serde_json::Value =
+            serde_json::from_slice(&bytes).context("the JMAP response is not JSON")?;
+        let Some([name, answer, _]) = reply
+            .get("methodResponses")
+            .and_then(|responses| responses.get(0))
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice)
+        else {
+            bail!("the server sent no method response");
+        };
+        if name == "error" {
+            bail!(
+                "{}: {}",
+                answer
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("error"),
+                answer
+                    .get("description")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+            );
+        }
+        Ok(answer.clone())
+    }
+
     /// Downloads a blob from any account of this connection.
     ///
     /// # Errors
