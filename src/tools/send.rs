@@ -448,7 +448,8 @@ fn prompt(preview: &Preview) -> String {
 /// Marks the message that a sent reply or forward came from, as RFC 8621 section 2.1 asks.
 ///
 /// A reply names the original in `In-Reply-To` and marks it `$answered`. A forward names it
-/// only as the last `References` entry and marks it `$forwarded`.
+/// only as the last `References` entry and marks it `$forwarded`. Find the original with the
+/// `header` filter first, then among the draft's thread, for servers that do not index headers.
 ///
 /// # Errors
 ///
@@ -476,36 +477,29 @@ async fn mark_original(target: &Target<'_>, draft_id: &str) -> Result<(), ErrorD
         (None, Some(id)) => ("$forwarded", id.clone()),
         (None, None) => return Ok(()),
     };
-    let thread = raw::call(
+    let other = |id: &&str| *id != draft_id;
+    let query = raw::call(
         target,
         MAIL,
-        "Thread/get",
-        raw::fields([("ids", Some(json!([found("/list/0/threadId")])))]),
+        "Email/query",
+        raw::fields([(
+            "filter",
+            Some(json!({"header": ["Message-ID", format!("<{}>", message_id.as_str().unwrap_or_default())]})),
+        )]),
     )
     .await?;
-    let members = raw::call(
-        target,
-        MAIL,
-        "Email/get",
-        raw::fields([
-            ("ids", thread.pointer("/list/0/emailIds").cloned()),
-            ("properties", Some(json!(["messageId"]))),
-        ]),
-    )
-    .await?;
-    let originals: Vec<String> = ids(&members.get("list").cloned().unwrap_or_default())
+    let mut originals: Vec<String> = ids(&query.get("ids").cloned().unwrap_or_default())
         .iter()
-        .filter(|email| {
-            email
-                .get("messageId")
-                .and_then(Value::as_array)
-                .is_some_and(|own| own.contains(&message_id))
-        })
-        .filter_map(|email| email.get("id").and_then(Value::as_str))
-        .filter(|id| *id != draft_id)
+        .filter_map(Value::as_str)
+        .filter(other)
         .map(str::to_owned)
         .collect();
     if originals.is_empty() {
+        originals = in_thread(target, &found("/list/0/threadId"), &message_id).await?;
+        originals.retain(|id| other(&id.as_str()));
+    }
+    if originals.is_empty() {
+        tracing::warn!("sent, but found no original with Message-ID {message_id}");
         return Ok(());
     }
     let update: Map<String, Value> = originals
@@ -522,6 +516,49 @@ async fn mark_original(target: &Target<'_>, draft_id: &str) -> Result<(), ErrorD
     originals
         .iter()
         .try_for_each(|id| raw::updated(&response, id))
+}
+
+/// Returns the members of a thread whose `Message-ID` is `message_id`.
+///
+/// # Errors
+///
+/// Fails if a JMAP call fails.
+async fn in_thread(
+    target: &Target<'_>,
+    thread_id: &Value,
+    message_id: &Value,
+) -> Result<Vec<String>, ErrorData> {
+    let thread = raw::call(
+        target,
+        MAIL,
+        "Thread/get",
+        raw::fields([("ids", Some(json!([thread_id])))]),
+    )
+    .await?;
+    let members = raw::call(
+        target,
+        MAIL,
+        "Email/get",
+        raw::fields([
+            ("ids", thread.pointer("/list/0/emailIds").cloned()),
+            ("properties", Some(json!(["messageId"]))),
+        ]),
+    )
+    .await?;
+    Ok(members
+        .get("list")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|email| {
+            email
+                .get("messageId")
+                .and_then(Value::as_array)
+                .is_some_and(|own| own.contains(message_id))
+        })
+        .filter_map(|email| email.get("id").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Submits a draft, then moves it from the drafts mailbox to the sent mailbox.
