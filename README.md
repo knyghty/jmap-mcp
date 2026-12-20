@@ -193,9 +193,12 @@ prek install
 cargo test
 cargo build
 uv run pytest
+uv run pytest tests/cyrus
 ```
 
 The integration suite starts Stalwart in Docker on ports 443 and 10143. It tests each tool's effect with an independent IMAP client. When a tool has no integration test, the suite fails.
+
+The Cyrus suite starts the Cyrus test server in Docker on ports 8080 and 8143. It runs the main mail, calendar and contact tools against a second server.
 
 ## License
 
