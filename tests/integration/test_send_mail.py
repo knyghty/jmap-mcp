@@ -4,9 +4,8 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-import anyio
 import pytest
-from conftest import ToolError, connect, count, special_use
+from conftest import ToolError, connect, count, settle, special_use
 from mcp.types import ElicitResult, ErrorData
 
 if TYPE_CHECKING:
@@ -52,14 +51,6 @@ async def draft(client: Mcp, subject: str) -> str:
         {"to": [{"email": "bob@example.org"}], "subject": subject, "body": "Hello Bob.\n"},
     )
     return created["id"]
-
-
-async def settle(imap: imaplib.IMAP4, mailbox: str, subject: str, expected: int) -> None:
-    with anyio.fail_after(30):
-        while True:
-            if count(imap, mailbox, f'SUBJECT "{subject}"') == expected:
-                return
-            await anyio.sleep(0.5)
 
 
 def token() -> str:

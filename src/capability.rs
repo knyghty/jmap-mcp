@@ -11,6 +11,8 @@ pub enum Capability {
     Mail,
     /// `urn:ietf:params:jmap:submission`, which identities and sending need.
     Submission,
+    /// `urn:ietf:params:jmap:vacationresponse`.
+    Vacation,
 }
 
 impl Capability {
@@ -20,6 +22,7 @@ impl Capability {
             Self::Core => "urn:ietf:params:jmap:core",
             Self::Mail => "urn:ietf:params:jmap:mail",
             Self::Submission => "urn:ietf:params:jmap:submission",
+            Self::Vacation => "urn:ietf:params:jmap:vacationresponse",
         }
     }
 }

@@ -121,6 +121,8 @@ Add the server to `claude_desktop_config.json`:
 | `send_draft` | Submission | Yes |
 | `list_scheduled` | Submission | No |
 | `cancel_scheduled` | Submission | Yes |
+| `get_vacation` | Vacation response | No |
+| `set_vacation` | Vacation response | Yes |
 
 ### Sending
 
