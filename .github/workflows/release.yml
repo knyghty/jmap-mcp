@@ -1,0 +1,154 @@
+---
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/bundle.py
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - runner: macos-15
+            target: universal-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    permissions:
+      contents: read
+    env:
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build
+        run: |
+          out="target/$TARGET/release"
+          if [ "$TARGET" = universal-apple-darwin ]; then
+            for arch in aarch64 x86_64; do
+              rustup target add "$arch-apple-darwin"
+              cargo build --locked --release --target "$arch-apple-darwin"
+            done
+            mkdir -p "$out"
+            lipo -create -output "$out/jmap-mcp" \
+              target/aarch64-apple-darwin/release/jmap-mcp \
+              target/x86_64-apple-darwin/release/jmap-mcp
+          else
+            if [ "$TARGET" = x86_64-pc-windows-msvc ]; then
+              export RUSTFLAGS="-C target-feature=+crt-static"
+            fi
+            rustup target add "$TARGET"
+            cargo build --locked --release --target "$TARGET"
+          fi
+
+      - name: Package
+        run: |
+          mkdir dist
+          cd "target/$TARGET/release"
+          if [ -f jmap-mcp.exe ]; then
+            7z a "$GITHUB_WORKSPACE/dist/jmap-mcp-$TARGET.zip" jmap-mcp.exe
+            ./jmap-mcp.exe --version
+          else
+            tar czf "$GITHUB_WORKSPACE/dist/jmap-mcp-$TARGET.tar.gz" jmap-mcp
+            ./jmap-mcp --version
+          fi
+
+      - name: Upload
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  bundle:
+    name: Claude Desktop extension
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Download the binaries
+        uses: actions/download-artifact@v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Build the extension
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          mkdir unpacked
+          tar xzf dist/jmap-mcp-universal-apple-darwin.tar.gz -C unpacked
+          unzip -q dist/jmap-mcp-x86_64-pc-windows-msvc.zip -d unpacked
+          uv run --frozen python scripts/bundle.py \
+            --macos unpacked/jmap-mcp \
+            --windows unpacked/jmap-mcp.exe \
+            --out dist/jmap-mcp.mcpb \
+            ${TAG:+--tag "$TAG"}
+          (cd dist && sha256sum -- * > SHA256SUMS)
+
+      - name: Upload
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    if: github.event_name == 'push'
+    needs: bundle
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download the release files
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: release
+          path: dist
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --repo "$REPO" --verify-tag --generate-notes
