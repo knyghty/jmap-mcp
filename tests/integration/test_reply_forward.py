@@ -119,6 +119,46 @@ async def test_forward(alice: Mcp, imap: imaplib.IMAP4) -> None:
     await alice.call("delete_emails", {"ids": [forward["id"], original_id]})
 
 
+async def send(alice: Mcp, draft_id: str) -> None:
+    pending = await alice.call("send_draft", {"id": draft_id})
+    sent = await alice.call(
+        "send_draft", {"id": draft_id, "confirmation_token": pending["confirmationToken"]}
+    )
+    assert sent["status"] == "sent"
+
+
+def flags(imap: imaplib.IMAP4, subject: str) -> str:
+    imap.select("INBOX", readonly=True)
+    _, found = imap.search(None, f'SUBJECT "{subject}"')
+    assert isinstance(found[0], bytes)
+    [number] = found[0].split()
+    _, fetched = imap.fetch(number.decode(), "(FLAGS)")
+    return str(fetched[0])
+
+
+async def test_sending_marks_the_original(alice: Mcp, imap: imaplib.IMAP4) -> None:
+    subject = f"Marks {secrets.token_hex(4)}"
+    replied = await original(alice, imap, f"Asked {subject}", make_msgid(domain="example.org"))
+    forwarded = await original(alice, imap, f"Told {subject}", make_msgid(domain="example.org"))
+    assert "\\Answered" not in flags(imap, f"Asked {subject}")
+
+    reply = await alice.call("create_draft", {"in_reply_to_id": replied, "body": "Yes."})
+    await send(alice, reply["id"])
+    forward = await alice.call(
+        "create_draft",
+        {"forward_id": forwarded, "to": [{"email": "bob@example.org"}], "body": "FYI."},
+    )
+    await send(alice, forward["id"])
+
+    asked = flags(imap, f"Asked {subject}")
+    told = flags(imap, f"Told {subject}")
+    assert "\\Answered" in asked
+    assert "$Forwarded" not in asked
+    assert "$Forwarded" in told
+    assert "\\Answered" not in told
+    await alice.call("delete_emails", {"ids": [replied, forwarded]})
+
+
 async def test_reply_forward_rejects_bad_input(alice: Mcp) -> None:
     with pytest.raises(ToolError, match="not both"):
         await alice.call("create_draft", {"in_reply_to_id": "a", "forward_id": "b"})
