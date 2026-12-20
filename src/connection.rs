@@ -141,7 +141,7 @@ impl Connection {
         );
         let mut headers = self.client.headers().clone();
         headers.remove(CONTENT_TYPE);
-        let mut response = self
+        let response = self
             .http
             .get(&url)
             .headers(headers)
@@ -150,22 +150,31 @@ impl Connection {
             .context("download request failed")?
             .error_for_status()
             .context("the server refused the download")?;
-        let too_big = || anyhow::anyhow!("the blob has more than the limit of {limit} bytes");
-        if response
-            .content_length()
-            .is_some_and(|length| length > u64::try_from(limit).unwrap_or(u64::MAX))
-        {
+        read_limited(response, limit).await
+    }
+}
+
+/// Reads a response body, stopping as soon as it passes `limit` bytes.
+///
+/// # Errors
+///
+/// Fails if the body is longer than `limit` or the transfer breaks.
+async fn read_limited(mut response: reqwest::Response, limit: usize) -> anyhow::Result<Vec<u8>> {
+    let too_big = || anyhow::anyhow!("the blob has more than the limit of {limit} bytes");
+    if response
+        .content_length()
+        .is_some_and(|length| length > u64::try_from(limit).unwrap_or(u64::MAX))
+    {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.context("download broke off")? {
+        if bytes.len().saturating_add(chunk.len()) > limit {
             return Err(too_big());
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.context("download broke off")? {
-            if bytes.len().saturating_add(chunk.len()) > limit {
-                return Err(too_big());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(bytes)
+        bytes.extend_from_slice(&chunk);
     }
+    Ok(bytes)
 }
 
 /// Connects to every configured server, in order.
@@ -268,7 +277,39 @@ fn server_root(url: &str) -> anyhow::Result<(String, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_download_url, server_root};
+    use super::{expand_download_url, read_limited, server_root};
+    use std::{
+        io::{Read as _, Write as _},
+        net::TcpListener,
+        thread,
+    };
+
+    #[tokio::test]
+    async fn download_without_length_stops_at_the_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 1024];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                .unwrap();
+            let chunk = [b'x'; 1024];
+            for _ in 0_u8..64 {
+                if stream.write_all(b"400\r\n").is_err()
+                    || stream.write_all(&chunk).is_err()
+                    || stream.write_all(b"\r\n").is_err()
+                {
+                    return;
+                }
+            }
+        });
+        let response = reqwest::get(format!("http://{address}/")).await.unwrap();
+        assert!(response.content_length().is_none());
+        let failure = read_limited(response, 4096).await.unwrap_err();
+        assert!(failure.to_string().contains("limit"));
+    }
 
     #[test]
     fn download_template_is_expanded_and_encoded() {
