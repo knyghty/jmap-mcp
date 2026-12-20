@@ -1,4 +1,4 @@
-//! One-time tokens that confirm a send when the client cannot ask the user directly.
+//! One-time tokens that confirm an outgoing message when the client cannot ask the user directly.
 
 use core::{hash::BuildHasher as _, time::Duration};
 use std::{
@@ -11,19 +11,16 @@ use std::{
 /// How long a token stays valid.
 const LIFETIME: Duration = Duration::from_secs(600);
 
-/// What a token approves: one draft, sent from one identity of one account.
+/// What a token approves: one action on one account.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Approval {
     /// Account ID.
     pub account_id: String,
+    /// The action with every argument that changes what is sent, such as
+    /// `send <email id> as <identity id> at <time>`.
+    pub action: String,
     /// Connection name.
     pub connection: String,
-    /// Message ID of the draft. JMAP messages are immutable, so the ID fixes the content.
-    pub email_id: String,
-    /// Identity ID to send as.
-    pub identity_id: String,
-    /// When the server is to release the message, as a Unix timestamp. `None` means now.
-    pub send_at: Option<i64>,
 }
 
 /// Tokens issued and not yet used.
@@ -51,7 +48,7 @@ impl Confirmations {
         token
     }
 
-    /// Uses up a token and returns whether it approves exactly this send.
+    /// Uses up a token and returns whether it approves exactly this action.
     pub fn redeem(&self, token: &str, approval: &Approval) -> bool {
         let found = self
             .pending
@@ -66,13 +63,11 @@ impl Confirmations {
 mod tests {
     use super::{Approval, Confirmations};
 
-    fn approval(email_id: &str) -> Approval {
+    fn approval(action: &str) -> Approval {
         Approval {
             account_id: "a".to_owned(),
+            action: action.to_owned(),
             connection: "c".to_owned(),
-            email_id: email_id.to_owned(),
-            identity_id: "i".to_owned(),
-            send_at: None,
         }
     }
 

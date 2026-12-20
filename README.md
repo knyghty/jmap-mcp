@@ -146,6 +146,7 @@ Add the server to `claude_desktop_config.json`:
 | `update_contact` | Contacts | Yes |
 | `delete_contact` | Contacts | Yes |
 | `get_availability` | Principal availability | No |
+| `rsvp_event` | Calendars | Yes |
 
 ### Sending
 
@@ -154,6 +155,8 @@ To reply or forward, call `create_draft` with `in_reply_to_id` or `forward_id`, 
 To send later, give `send_draft` a `send_at` time. If the account does not advertise `maxDelayedSend`, `send_draft` refuses the time. A cancelled send goes back to the drafts mailbox.
 
 If your client supports MCP form elicitation, the server asks you to approve each message. The prompt shows the sender, recipients, subject, attachments and the start of the body. Other clients get a preview and a one-time token from the first `send_draft` call. The token works once, for that draft only, for ten minutes. The model can make the second call by itself, so in these clients your client's tool approval is the only check. Read the preview, then approve the second call. Do not let your client approve `send_draft` calls automatically.
+
+`rsvp_event` emails the organizer, so it asks for approval in the same way. `set_vacation` and Sieve scripts that reply or redirect make the server send mail later, with no approval step.
 
 ### Calendars
 

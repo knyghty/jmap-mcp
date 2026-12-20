@@ -283,7 +283,7 @@ async fn overrides(
 }
 
 /// Fetches events by ID.
-async fn get(target: &Target<'_>, ids: Value) -> Result<Vec<Value>, ErrorData> {
+pub async fn get(target: &Target<'_>, ids: Value) -> Result<Vec<Value>, ErrorData> {
     let response = raw::call(
         target,
         USING,
