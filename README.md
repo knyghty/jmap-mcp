@@ -145,6 +145,7 @@ Add the server to `claude_desktop_config.json`:
 | `create_contact` | Contacts | Yes |
 | `update_contact` | Contacts | Yes |
 | `delete_contact` | Contacts | Yes |
+| `get_availability` | Principal availability | No |
 
 ### Sending
 

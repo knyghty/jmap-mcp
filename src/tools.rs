@@ -1,6 +1,7 @@
 //! The tool catalog: what each tool needs and how it may change data.
 
 mod account;
+mod availability;
 mod calendar;
 mod compose;
 mod contact;
@@ -230,6 +231,11 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Contacts,
         name: "delete_contact",
     },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Availability,
+        name: "get_availability",
+    },
 ];
 
 /// How a tool affects data.
@@ -273,6 +279,7 @@ pub fn router() -> ToolRouter<JmapServer> {
     router.merge(JmapServer::calendar_router());
     router.merge(JmapServer::event_router());
     router.merge(JmapServer::contact_router());
+    router.merge(JmapServer::availability_router());
     router
 }
 

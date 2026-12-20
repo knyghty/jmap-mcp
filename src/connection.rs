@@ -25,6 +25,45 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// Returns one property of an account capability, read from the raw session.
+    ///
+    /// The typed session cannot parse some capabilities, such as the RFC 8621 form of
+    /// `submissionExtensions`, so it drops them.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the session request fails or its body is not JSON.
+    pub async fn account_capability(
+        &self,
+        account_id: &str,
+        capability: &str,
+        property: &str,
+    ) -> anyhow::Result<Option<serde_json::Value>> {
+        let mut headers = self.client.headers().clone();
+        headers.remove(CONTENT_TYPE);
+        let body = self
+            .http
+            .get(self.client.session_url())
+            .headers(headers)
+            .send()
+            .await
+            .context("session request failed")?
+            .error_for_status()
+            .context("the server refused the session request")?
+            .bytes()
+            .await
+            .context("session response broke off")?;
+        let session: serde_json::Value =
+            serde_json::from_slice(&body).context("the session is not JSON")?;
+        Ok(session
+            .get("accounts")
+            .and_then(|accounts| accounts.get(account_id))
+            .and_then(|account| account.get("accountCapabilities"))
+            .and_then(|capabilities| capabilities.get(capability))
+            .and_then(|found| found.get(property))
+            .cloned())
+    }
+
     /// Calls one JMAP method that the typed client does not know, and returns its arguments.
     ///
     /// # Errors
@@ -111,40 +150,6 @@ impl Connection {
             .await
             .context("download broke off")?
             .to_vec())
-    }
-
-    /// Returns how far ahead, in seconds, an account may schedule a send. Zero means not at all.
-    ///
-    /// The value comes from the raw session, because the typed session cannot parse the
-    /// RFC 8621 form of `submissionExtensions`.
-    ///
-    /// # Errors
-    ///
-    /// Fails if the session request fails or its body is not JSON.
-    pub async fn max_delayed_send(&self, account_id: &str) -> anyhow::Result<u64> {
-        let mut headers = self.client.headers().clone();
-        headers.remove(CONTENT_TYPE);
-        let body = self
-            .http
-            .get(self.client.session_url())
-            .headers(headers)
-            .send()
-            .await
-            .context("session request failed")?
-            .error_for_status()
-            .context("the server refused the session request")?
-            .bytes()
-            .await
-            .context("session response broke off")?;
-        let session: serde_json::Value =
-            serde_json::from_slice(&body).context("the session is not JSON")?;
-        Ok(session
-            .pointer(&format!(
-                "/accounts/{}/accountCapabilities/urn:ietf:params:jmap:submission/maxDelayedSend",
-                account_id.replace('~', "~0").replace('/', "~1")
-            ))
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(0))
     }
 }
 

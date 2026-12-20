@@ -345,9 +345,15 @@ async fn schedule(target: &Target<'_>, text: &str) -> Result<DateTime<Utc>, Erro
         .with_timezone(&Utc);
     let limit = target
         .connection
-        .max_delayed_send(&target.account_id)
+        .account_capability(
+            &target.account_id,
+            Capability::Submission.uri(),
+            "maxDelayedSend",
+        )
         .await
-        .map_err(|failure| error::invalid(format!("{failure:#}")))?;
+        .map_err(|failure| error::invalid(format!("{failure:#}")))?
+        .and_then(|value| value.as_u64())
+        .unwrap_or(0);
     if limit == 0 {
         return Err(error::invalid("this account cannot schedule sends"));
     }
