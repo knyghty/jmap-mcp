@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import anyio
 import pytest
 import stalwart
 from mcp import ClientSession, StdioServerParameters
@@ -79,6 +80,14 @@ def count(imap: imaplib.IMAP4, mailbox: str, criteria: str) -> int:
     assert status == "OK"
     assert isinstance(found[0], bytes)
     return len(found[0].split())
+
+
+async def settle(imap: imaplib.IMAP4, mailbox: str, subject: str, expected: int) -> None:
+    with anyio.fail_after(30):
+        while True:
+            if count(imap, mailbox, f'SUBJECT "{subject}"') == expected:
+                return
+            await anyio.sleep(0.5)
 
 
 def special_use(imap: imaplib.IMAP4, flag: str) -> str:

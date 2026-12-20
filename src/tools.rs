@@ -6,6 +6,7 @@ mod email;
 mod mailbox;
 mod organize;
 mod send;
+mod vacation;
 
 use crate::{capability::Capability, server::JmapServer};
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -104,6 +105,16 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Submission,
         name: "cancel_scheduled",
     },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Vacation,
+        name: "get_vacation",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Vacation,
+        name: "set_vacation",
+    },
 ];
 
 /// How a tool affects data.
@@ -142,6 +153,7 @@ pub fn router() -> ToolRouter<JmapServer> {
     router.merge(JmapServer::organize_router());
     router.merge(JmapServer::compose_router());
     router.merge(JmapServer::send_router());
+    router.merge(JmapServer::vacation_router());
     router
 }
 
