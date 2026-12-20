@@ -3,6 +3,7 @@
 use crate::{cli::Cli, policy::Policy, secret::Secret};
 use alloc::collections::BTreeSet;
 use anyhow::{Context as _, bail};
+use core::net::SocketAddr;
 use serde::Deserialize;
 use std::{
     env, fs,
@@ -39,6 +40,41 @@ pub struct ConnectionSettings {
     pub url: String,
 }
 
+/// Settings of the streamable HTTP transport.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpSettings {
+    /// Accept any TLS certificate from the authorization server.
+    pub accept_invalid_certs: bool,
+    /// OAuth client IDs that may call the server.
+    pub allowed_clients: Vec<String>,
+    /// User names that may call the server.
+    pub allowed_users: Vec<String>,
+    /// Issuer URL of the authorization server.
+    pub authorization_server: String,
+    /// Address to listen on.
+    pub listen: SocketAddr,
+    /// Public URL of the endpoint, without a trailing slash.
+    pub resource: String,
+}
+
+/// The HTTP transport as written in the configuration file.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileHttp {
+    /// OAuth client IDs that may call the server.
+    #[serde(default)]
+    allowed_clients: Vec<String>,
+    /// User names that may call the server.
+    #[serde(default)]
+    allowed_users: Vec<String>,
+    /// Issuer URL of the authorization server.
+    authorization_server: Option<String>,
+    /// Address to listen on.
+    listen: Option<SocketAddr>,
+    /// Public URL of the endpoint.
+    resource: Option<String>,
+}
+
 /// A connection as written in the configuration file.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,6 +109,9 @@ struct FileSettings {
     /// Connections to JMAP servers.
     #[serde(default)]
     connections: Vec<FileConnection>,
+    /// The HTTP transport.
+    #[serde(default)]
+    http: FileHttp,
     /// Hide every tool that changes data.
     read_only: Option<bool>,
     /// Send without asking the user to approve each message.
@@ -106,6 +145,8 @@ pub struct Settings {
     pub confirm_sends: bool,
     /// Every connection, in configuration order.
     pub connections: Vec<ConnectionSettings>,
+    /// The HTTP transport, or `None` for stdio.
+    pub http: Option<HttpSettings>,
     /// Which tools the server exposes.
     pub policy: Policy,
 }
@@ -205,9 +246,57 @@ impl Settings {
             confirm_sends: !(cli.skip_send_confirmation
                 || file.skip_send_confirmation.unwrap_or(false)),
             connections,
+            http: http_settings(cli, file.http)?,
             policy,
         })
     }
+}
+
+/// Merges the HTTP transport settings, with flags before the file.
+///
+/// # Errors
+///
+/// Fails if the transport is half configured: every setting is required, so that no
+/// unauthenticated listener can start.
+fn http_settings(cli: &Cli, file: FileHttp) -> anyhow::Result<Option<HttpSettings>> {
+    let pick = |flags: &[String], fallback: Vec<String>| {
+        if flags.is_empty() {
+            fallback
+        } else {
+            flags.to_vec()
+        }
+    };
+    let allowed_clients = pick(&cli.http_allowed_clients, file.allowed_clients);
+    let allowed_users = pick(&cli.http_allowed_users, file.allowed_users);
+    let authorization_server = cli
+        .http_authorization_server
+        .clone()
+        .or(file.authorization_server);
+    let resource = cli.http_resource.clone().or(file.resource);
+    let Some(listen) = cli.http_listen.or(file.listen) else {
+        if allowed_clients.is_empty()
+            && allowed_users.is_empty()
+            && authorization_server.is_none()
+            && resource.is_none()
+        {
+            return Ok(None);
+        }
+        bail!("the HTTP settings need a listen address");
+    };
+    let (Some(issuer), Some(url)) = (authorization_server, resource) else {
+        bail!("the HTTP transport needs an authorization server and a resource URL");
+    };
+    if allowed_clients.is_empty() || allowed_users.is_empty() {
+        bail!("the HTTP transport needs at least one allowed client and one allowed user");
+    }
+    Ok(Some(HttpSettings {
+        accept_invalid_certs: cli.danger_accept_invalid_certs,
+        allowed_clients,
+        allowed_users,
+        authorization_server: issuer,
+        listen,
+        resource: url.trim_end_matches('/').to_owned(),
+    }))
 }
 
 /// Returns the default configuration file path if that file exists.
@@ -339,5 +428,32 @@ mod tests {
         writeln!(file).unwrap();
         let path = file.path().to_str().unwrap();
         Settings::load(&cli(&["--config", path])).unwrap_err();
+    }
+
+    #[test]
+    fn http_needs_every_setting() {
+        let base = ["--url", "https://jmap.example.com", "--token", "t"];
+        let half = [&base[..], &["--http-listen", "127.0.0.1:8080"]].concat();
+        Settings::load(&cli(&half)).unwrap_err();
+        let full = [
+            half.as_slice(),
+            &[
+                "--http-resource",
+                "https://mcp.example.com/mcp/",
+                "--http-authorization-server",
+                "https://auth.example.com",
+                "--http-allowed-clients",
+                "https://claude.ai/oauth/client",
+                "--http-allowed-users",
+                "ada",
+            ],
+        ]
+        .concat();
+        let settings = Settings::load(&cli(&full)).unwrap();
+        assert_eq!(
+            settings.http.map(|http| http.resource),
+            Some("https://mcp.example.com/mcp".to_owned())
+        );
+        assert!(Settings::load(&cli(&base)).unwrap().http.is_none());
     }
 }

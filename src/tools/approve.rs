@@ -1,6 +1,7 @@
 //! Asks the user to approve an action that sends mail.
 
-use crate::{confirm::Approval, error, server::JmapServer};
+use crate::{confirm::Approval, error, http::Subject, server::JmapServer};
+use http::request::Parts;
 use rmcp::{
     ErrorData, RoleServer,
     service::{ElicitationError, ElicitationMode, RequestContext},
@@ -29,6 +30,8 @@ pub enum Decision {
 }
 
 /// Asks the user through elicitation, or else issues or redeems a one-time token.
+///
+/// Over HTTP, a token works only for the user whose access token asked for it.
 ///
 /// # Errors
 ///
@@ -60,14 +63,22 @@ pub async fn decide(
             Ok(_) | Err(_) => Ok(Decision::Declined),
         };
     }
+    let bound = Approval {
+        subject: context
+            .extensions
+            .get::<Parts>()
+            .and_then(|parts| parts.extensions.get::<Subject>())
+            .map(|found| found.0.clone()),
+        ..approval
+    };
     match token {
-        Some(given) if server.confirmations().redeem(given, &approval) => Ok(Decision::Approved),
+        Some(given) if server.confirmations().redeem(given, &bound) => Ok(Decision::Approved),
         Some(_) => Err(error::invalid(
             "the confirmation token is unknown, used, expired or for another action",
         )),
         None => server
             .confirmations()
-            .issue(approval)
+            .issue(bound)
             .map(Decision::Confirm)
             .map_err(|failure| error::invalid(format!("could not make a token: {failure}"))),
     }

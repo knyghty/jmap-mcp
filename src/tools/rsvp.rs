@@ -125,6 +125,7 @@ impl JmapServer {
             account_id: target.account_id.clone(),
             action: format!("rsvp {} {participant} {reply}", args.id),
             connection: target.connection.name.clone(),
+            subject: None,
         };
         let token = args.confirmation_token.as_deref();
         let outcome = |status, confirmation_token| RsvpOutcome {
