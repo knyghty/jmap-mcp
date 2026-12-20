@@ -5,6 +5,8 @@ use serde::Serialize;
 /// A JMAP capability that some tools need.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub enum Capability {
+    /// `urn:ietf:params:jmap:principals:availability`, for free/busy.
+    Availability,
     /// `urn:ietf:params:jmap:calendars`.
     Calendars,
     /// `urn:ietf:params:jmap:contacts` (RFC 9610).
@@ -25,6 +27,7 @@ impl Capability {
     /// Returns the capability URI.
     pub const fn uri(self) -> &'static str {
         match self {
+            Self::Availability => "urn:ietf:params:jmap:principals:availability",
             Self::Calendars => "urn:ietf:params:jmap:calendars",
             Self::Contacts => "urn:ietf:params:jmap:contacts",
             Self::Core => "urn:ietf:params:jmap:core",
