@@ -6,6 +6,7 @@ mod email;
 mod mailbox;
 mod organize;
 mod send;
+mod sieve;
 mod vacation;
 
 use crate::{capability::Capability, server::JmapServer};
@@ -115,6 +116,26 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Vacation,
         name: "set_vacation",
     },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Sieve,
+        name: "list_sieve_scripts",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Sieve,
+        name: "save_sieve_script",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Sieve,
+        name: "activate_sieve_script",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Sieve,
+        name: "delete_sieve_script",
+    },
 ];
 
 /// How a tool affects data.
@@ -154,6 +175,7 @@ pub fn router() -> ToolRouter<JmapServer> {
     router.merge(JmapServer::compose_router());
     router.merge(JmapServer::send_router());
     router.merge(JmapServer::vacation_router());
+    router.merge(JmapServer::sieve_router());
     router
 }
 
