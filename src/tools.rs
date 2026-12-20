@@ -4,6 +4,7 @@ mod account;
 mod calendar;
 mod compose;
 mod email;
+mod event;
 mod mailbox;
 mod organize;
 mod raw;
@@ -158,6 +159,31 @@ pub const SPECS: &[ToolSpec] = &[
         capability: Capability::Calendars,
         name: "delete_calendar",
     },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Calendars,
+        name: "search_events",
+    },
+    ToolSpec {
+        access: Access::Read,
+        capability: Capability::Calendars,
+        name: "get_event",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Calendars,
+        name: "create_event",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Calendars,
+        name: "update_event",
+    },
+    ToolSpec {
+        access: Access::Write,
+        capability: Capability::Calendars,
+        name: "delete_event",
+    },
 ];
 
 /// How a tool affects data.
@@ -199,6 +225,7 @@ pub fn router() -> ToolRouter<JmapServer> {
     router.merge(JmapServer::vacation_router());
     router.merge(JmapServer::sieve_router());
     router.merge(JmapServer::calendar_router());
+    router.merge(JmapServer::event_router());
     router
 }
 

@@ -117,6 +117,20 @@ def dav_collections(server: stalwart.Server, user: str, kind: str) -> dict[str, 
     return {name: href for href, name in found if href != dav_home(server, user, kind)}
 
 
+def caldav_objects(server: stalwart.Server, user: str, collection: str) -> list[str]:
+    report = dav(
+        server,
+        user,
+        "REPORT",
+        collection,
+        '<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" '
+        'xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><c:calendar-data/></d:prop>'
+        '<c:filter><c:comp-filter name="VCALENDAR"/></c:filter></c:calendar-query>',
+    )
+    found = re.findall(r"<!\[CDATA\[(.*?)\]\]>", report, re.DOTALL)
+    return [data.replace("\r\n ", "") for data in found]
+
+
 async def settle(imap: imaplib.IMAP4, mailbox: str, subject: str, expected: int) -> None:
     with anyio.fail_after(30):
         while True:

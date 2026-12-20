@@ -9,6 +9,7 @@ mod config;
 mod confirm;
 mod connection;
 mod error;
+mod jscalendar;
 mod mail;
 mod policy;
 mod quote;
