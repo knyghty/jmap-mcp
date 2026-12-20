@@ -93,9 +93,7 @@ async def test_events(user1: Mcp) -> None:
                 "start": "2027-02-01T09:00:00",
                 "timeZone": "Europe/Amsterdam",
                 "duration": "PT15M",
-                "recurrenceRules": [
-                    {"@type": "RecurrenceRule", "frequency": "weekly", "count": 3}
-                ],
+                "recurrenceRules": [{"@type": "RecurrenceRule", "frequency": "weekly", "count": 3}],
             }
         },
     )
