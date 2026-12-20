@@ -8,7 +8,7 @@ from email.message import EmailMessage
 from typing import TYPE_CHECKING
 
 import pytest
-from conftest import ToolError, count, special_use
+from conftest import ToolError, count, settle, special_use
 
 if TYPE_CHECKING:
     import imaplib
@@ -48,6 +48,7 @@ async def test_draft_with_attachment(alice: Mcp, imap: imaplib.IMAP4) -> None:
     assert draft["id"]
 
     drafts = special_use(imap, "\\Drafts")
+    await settle(imap, drafts, token, 1)
     assert count(imap, drafts, f'SUBJECT "{token}" DRAFT') == 1
     _, found = imap.search(None, f'SUBJECT "{token}"')
     assert isinstance(found[0], bytes)
