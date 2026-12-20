@@ -65,6 +65,10 @@ pub async fn decide(
         Some(_) => Err(error::invalid(
             "the confirmation token is unknown, used, expired or for another action",
         )),
-        None => Ok(Decision::Confirm(server.confirmations().issue(approval))),
+        None => server
+            .confirmations()
+            .issue(approval)
+            .map(Decision::Confirm)
+            .map_err(|failure| error::invalid(format!("could not make a token: {failure}"))),
     }
 }

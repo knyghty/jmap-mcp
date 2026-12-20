@@ -948,6 +948,7 @@ dependencies = [
  "base64",
  "chrono",
  "clap",
+ "getrandom 0.4.4",
  "html2text",
  "jmap-client",
  "percent-encoding",
