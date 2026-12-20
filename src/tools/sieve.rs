@@ -98,11 +98,7 @@ impl JmapServer {
         Parameters(args): Parameters<AccountArgs>,
     ) -> Result<Json<ScriptList>, ErrorData> {
         let target = resolve(self, args.account.as_deref())?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         request.get_sieve_script();
         let found = request
             .send_get_sieve_script()
@@ -156,11 +152,7 @@ impl JmapServer {
             .await
             .map_err(|failure| error::jmap(&failure))?
             .take_blob_id();
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         let scripts = request.set_sieve_script();
         if let Some(id) = args.id {
             let script = scripts.update(&id);
@@ -209,11 +201,7 @@ impl JmapServer {
         Parameters(args): Parameters<ActivateSieveArgs>,
     ) -> Result<Json<ScriptChanged>, ErrorData> {
         let target = resolve(self, args.account.as_deref())?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         let arguments = request.set_sieve_script().arguments();
         if let Some(id) = &args.id {
             arguments.on_success_activate_script_id(id);
@@ -240,11 +228,7 @@ impl JmapServer {
         Parameters(args): Parameters<DeleteSieveArgs>,
     ) -> Result<Json<ScriptChanged>, ErrorData> {
         let target = resolve(self, args.account.as_deref())?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         request.set_sieve_script().destroy([args.id.as_str()]);
         request
             .send_set_sieve_script()

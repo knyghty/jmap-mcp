@@ -179,11 +179,7 @@ impl JmapServer {
                 args.attachments.extend(files);
             }
         }
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         let draft = request.set_email().create();
         draft
             .mailbox_ids([drafts.as_str()])
@@ -352,11 +348,7 @@ async fn fetch_original(
     target: &Target<'_>,
     id: &str,
 ) -> Result<(Original, Vec<DraftAttachment>), ErrorData> {
-    let mut request = target
-        .connection
-        .client
-        .build()
-        .account_id(&target.account_id);
+    let mut request = target.request();
     let get = request.get_email().ids([id]).properties([
         EmailProperty::From,
         EmailProperty::To,
@@ -413,11 +405,7 @@ async fn fetch_original(
 ///
 /// Fails if the request fails.
 pub async fn identities(target: &Target<'_>, id: Option<&str>) -> Result<Vec<Identity>, ErrorData> {
-    let mut request = target
-        .connection
-        .client
-        .build()
-        .account_id(&target.account_id);
+    let mut request = target.request();
     let get = request.get_identity().properties([
         Property::Id,
         Property::Name,

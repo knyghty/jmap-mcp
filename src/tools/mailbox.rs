@@ -117,11 +117,7 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Mail,
         )?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         request.get_mailbox();
         let mut response = request
             .send_get_mailbox()
@@ -148,11 +144,7 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Mail,
         )?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         let create_id = request
             .set_mailbox()
             .create()
@@ -188,11 +180,7 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Mail,
         )?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         request
             .set_mailbox()
             .destroy([args.id.as_str()])
@@ -229,11 +217,7 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Mail,
         )?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         let update = request.set_mailbox().update(&args.id);
         if let Some(name) = args.name {
             update.name(name);
@@ -270,11 +254,7 @@ impl JmapServer {
 ///
 /// Fails if the request fails or no mailbox has the role.
 pub async fn id_for_role(target: &Target<'_>, role: &str) -> Result<String, ErrorData> {
-    let mut request = target
-        .connection
-        .client
-        .build()
-        .account_id(&target.account_id);
+    let mut request = target.request();
     request
         .get_mailbox()
         .properties([Property::Id, Property::Role]);

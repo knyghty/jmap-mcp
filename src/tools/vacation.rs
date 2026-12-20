@@ -100,11 +100,7 @@ impl JmapServer {
             args.account.as_deref(),
             Capability::Vacation,
         )?;
-        let mut request = target
-            .connection
-            .client
-            .build()
-            .account_id(&target.account_id);
+        let mut request = target.request();
         request
             .set_vacation_response()
             .update(SINGLETON)
@@ -125,11 +121,7 @@ impl JmapServer {
 
 /// Fetches the vacation response of an account.
 async fn fetch(target: &Target<'_>) -> Result<Vacation, ErrorData> {
-    let mut request = target
-        .connection
-        .client
-        .build()
-        .account_id(&target.account_id);
+    let mut request = target.request();
     request.get_vacation_response().ids([SINGLETON]);
     let found: Option<VacationResponse> = request
         .send_get_vacation_response()

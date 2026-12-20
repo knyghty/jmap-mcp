@@ -1,6 +1,7 @@
 //! Account discovery and selection across connections.
 
 use crate::{capability::Capability, connection::Connection, error};
+use jmap_client::core::request::Request;
 use rmcp::ErrorData;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -33,6 +34,21 @@ pub struct Target<'conn> {
     pub account_id: String,
     /// Connection that holds the account.
     pub connection: &'conn Connection,
+}
+
+impl<'conn> Target<'conn> {
+    /// Starts a request on this account that names only capabilities the session offers.
+    ///
+    /// The client library names a fixed list, and RFC 8620 lets a server refuse a request
+    /// that names a capability it does not offer.
+    pub fn request(&self) -> Request<'conn> {
+        let session = self.connection.client.session();
+        let mut request = self.connection.client.build().account_id(&self.account_id);
+        request
+            .using
+            .retain(|uri| session.has_capability(uri.as_ref()));
+        request
+    }
 }
 
 /// Lists every account of every connection.
