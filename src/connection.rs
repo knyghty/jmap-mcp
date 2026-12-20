@@ -120,12 +120,17 @@ impl Connection {
         Ok(answer.clone())
     }
 
-    /// Downloads a blob from any account of this connection.
+    /// Downloads a blob of at most `limit` bytes from any account of this connection.
     ///
     /// # Errors
     ///
-    /// Fails if the server refuses the download or the transfer breaks.
-    pub async fn download(&self, account_id: &str, blob_id: &str) -> anyhow::Result<Vec<u8>> {
+    /// Fails if the server refuses the download, the transfer breaks, or the blob is too big.
+    pub async fn download(
+        &self,
+        account_id: &str,
+        blob_id: &str,
+        limit: usize,
+    ) -> anyhow::Result<Vec<u8>> {
         let session = self.client.session();
         let url = expand_download_url(
             session.download_url(),
@@ -136,7 +141,7 @@ impl Connection {
         );
         let mut headers = self.client.headers().clone();
         headers.remove(CONTENT_TYPE);
-        let response = self
+        let mut response = self
             .http
             .get(&url)
             .headers(headers)
@@ -145,11 +150,21 @@ impl Connection {
             .context("download request failed")?
             .error_for_status()
             .context("the server refused the download")?;
-        Ok(response
-            .bytes()
-            .await
-            .context("download broke off")?
-            .to_vec())
+        let too_big = || anyhow::anyhow!("the blob has more than the limit of {limit} bytes");
+        if response
+            .content_length()
+            .is_some_and(|length| length > u64::try_from(limit).unwrap_or(u64::MAX))
+        {
+            return Err(too_big());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.context("download broke off")? {
+            if bytes.len().saturating_add(chunk.len()) > limit {
+                return Err(too_big());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
     }
 }
 

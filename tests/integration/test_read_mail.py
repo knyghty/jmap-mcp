@@ -10,6 +10,7 @@ from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid
 from typing import TYPE_CHECKING, Any
 
+import anyio
 import pytest
 import stalwart
 from conftest import ToolError
@@ -159,6 +160,33 @@ async def test_get_email_text_and_attachments(alice: Mcp, seeded: Seeded) -> Non
     image = png.content[0]
     assert isinstance(image, ImageContent)
     assert base64.b64decode(image.data) == PNG
+
+
+async def test_get_attachment_refuses_a_big_file(alice: Mcp, imap: imaplib.IMAP4) -> None:
+    subject = f"Big {secrets.token_hex(4)}"
+    built = EmailMessage()
+    built["Subject"] = subject
+    built["From"] = "carol@example.net"
+    built["To"] = "alice@example.org"
+    built.set_content("Too big to read.\n")
+    built.add_attachment(
+        secrets.token_bytes(11 * 1024 * 1024),
+        maintype="application",
+        subtype="octet-stream",
+        filename="big.bin",
+    )
+    status, _ = imap.append("INBOX", "", None, built.as_bytes())
+    assert status == "OK"
+    with anyio.fail_after(30):
+        while True:
+            found = (await alice.call("search_emails", {"subject": subject}))["emails"]
+            if found:
+                break
+            await anyio.sleep(0.5)
+    email = await alice.call("get_email", {"id": found[0]["id"]})
+    with pytest.raises(ToolError, match="limit"):
+        await alice.call("get_attachment", {"blob_id": email["attachments"][0]["blobId"]})
+    await alice.call("delete_emails", {"ids": [found[0]["id"]]})
 
 
 async def test_get_email_html(alice: Mcp, seeded: Seeded) -> None:

@@ -16,6 +16,9 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// Largest Sieve script that `list_sieve_scripts` reads.
+const MAX_SCRIPT_BYTES: usize = 1024 * 1024;
+
 /// Arguments of `activate_sieve_script`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -110,7 +113,11 @@ impl JmapServer {
         for script in found {
             let bytes = target
                 .connection
-                .download(&target.account_id, script.blob_id().unwrap_or_default())
+                .download(
+                    &target.account_id,
+                    script.blob_id().unwrap_or_default(),
+                    MAX_SCRIPT_BYTES,
+                )
                 .await
                 .map_err(|failure| error::invalid(format!("{failure:#}")))?;
             scripts.push(Script {
